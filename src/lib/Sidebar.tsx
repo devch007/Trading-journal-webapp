@@ -13,7 +13,8 @@ import {
   PanelLeftClose, 
   PanelLeft, 
   LogOut,
-  Settings
+  Settings,
+  CandlestickChart
 } from "lucide-react";
 import { cn } from "./utils";
 import { useAuth } from "../contexts/AuthContext";
@@ -72,7 +73,8 @@ export function Sidebar({ isMobileOpen, setIsMobileOpen }: SidebarProps) {
       title: "Main Menu",
       items: [
         { title: "Overview", icon: LayoutGrid, href: "/dashboard", shortcut: "1" },
-        { title: "Trades Log", icon: TrendingUp, href: "/trades", shortcut: "2" },
+        { title: "CFD Trades", icon: TrendingUp, href: "/trades", shortcut: "2" },
+        { title: "Futures Journal", icon: CandlestickChart, href: "/futures", shortcut: "0" },
         { title: "AI Engine", icon: Sparkles, href: "/ai-engine", shortcut: "3" },
         { title: "Linked Account", icon: Wallet, href: "/accounts", shortcut: "4" },
       ]

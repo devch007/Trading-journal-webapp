@@ -63,6 +63,9 @@ export function useKeyboardShortcuts() {
       } else if (e.key === '8') {
         e.preventDefault();
         navigate('/investments');
+      } else if (e.key === '0') {
+        e.preventDefault();
+        navigate('/futures');
       }
     };
 

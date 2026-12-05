@@ -111,6 +111,16 @@ const PAGE_ITEMS: SearchResult[] = [
     badgeColor: "bg-amber-500/10 text-amber-600 dark:bg-amber-500/20 dark:text-amber-300 border border-amber-500/20",
   },
   {
+    id: "futures",
+    title: "Futures Journal",
+    subtitle: "ES, NQ, CL, GC — tick P&L, daily journal & edge intelligence",
+    icon: CandlestickChart,
+    path: "/futures",
+    category: "PAGES",
+    badge: "New",
+    badgeColor: "bg-amber-500/10 text-amber-600 dark:bg-amber-500/20 dark:text-amber-300 border border-amber-500/20",
+  },
+  {
     id: "journal",
     title: "Daily Journal",
     subtitle: "Write notes, tag psychology & review trading days",

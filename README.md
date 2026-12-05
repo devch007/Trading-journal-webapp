@@ -32,6 +32,7 @@ Simple idea:
 ## Core Features
 
 - 📊 Trade journaling (clean + fast input)
+- 🟠 Futures journal (ES / NQ / MES / MNQ / CL / GC …): tick-accurate P&L, R-multiples, daily plan & review, and edge intelligence (session, setup, hour, day-of-week, R distribution, mistake tax)
 - 📈 Performance analytics
 - 🧠 Psychology tracking (discipline, mistakes)
 - ⚡ Minimal UI (no clutter, just focus)
@@ -52,4 +53,14 @@ Simple idea:
 
 ```bash
 npm install
+npm run dev
+```
+
+### Database setup (Supabase)
+
+The Futures journal uses two tables, `futures_trades` and `futures_daily_journal`.
+Run `supabase/migrations/20261205_futures_journal.sql` once in the Supabase SQL editor
+(it creates the tables, indexes, row-level-security policies and realtime publication).
+
+```bash
 npm run dev

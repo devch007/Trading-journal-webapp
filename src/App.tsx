@@ -16,6 +16,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard').then(m => ({ default: m
 const Accounts = lazy(() => import('./pages/Accounts').then(m => ({ default: m.Accounts })));
 const Trades = lazy(() => import('./pages/Trades').then(m => ({ default: m.Trades })));
 const Journal = lazy(() => import('./pages/Journal').then(m => ({ default: m.Journal })));
+const Futures = lazy(() => import('./pages/Futures').then(m => ({ default: m.Futures })));
 const AIEngine = lazy(() => import('./pages/AIEngine').then(m => ({ default: m.AIEngine })));
 const PreTradeCheckout = lazy(() => import('./pages/PreTradeCheckout').then(m => ({ default: m.PreTradeCheckout })));
 const Profile = lazy(() => import('./pages/Profile').then(m => ({ default: m.Profile })));
@@ -84,6 +85,7 @@ export default function App() {
                     <Route path="ai-engine" element={<AIEngine />} />
                     <Route path="checkout" element={<PreTradeCheckout />} />
                     <Route path="journal" element={<Journal />} />
+                    <Route path="futures" element={<Futures />} />
                     <Route path="strategies" element={<Strategies />} />
                     <Route path="strategies/:id" element={<StrategyDetail />} />
                     <Route path="investments" element={<Investments />} />
