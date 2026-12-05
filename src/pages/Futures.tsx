@@ -14,15 +14,17 @@ import { calculateFuturesIntelligence, groupIntelligence, gradeTradingDay } from
 import { analyzeBehavior, coachDay, type Bucket } from "../lib/futuresInsights";
 import { getContractSpec } from "../constants/futuresContracts";
 import type { FuturesTrade, FuturesDailyJournal } from "../types/database";
+import { BehaviourView } from "../components/futures/BehaviourView";
+import { TagsView } from "../components/futures/TagsView";
 import { EASE, money, tone, signed, fmtDuration, Rise, CountUp, Seg, Field, SideChip } from "../components/futures/ui";
 
-type View = "journal" | "trades" | "insights";
+type View = "journal" | "trades" | "insights" | "behaviour" | "tags";
 type Range = "7D" | "30D" | "90D" | "ALL";
 type Intel = ReturnType<typeof calculateFuturesIntelligence>;
 
 const dayKey = (d: Date | string) => format(typeof d === 'string' ? new Date(d) : d, 'yyyy-MM-dd');
 const RANGES = [["7D", "7D"], ["30D", "30D"], ["90D", "90D"], ["ALL", "All"]] as const;
-const VIEWS = [["journal", "Journal"], ["trades", "Trades"], ["insights", "Insights"]] as const;
+const VIEWS = [["journal", "Journal"], ["trades", "Trades"], ["insights", "Insights"], ["behaviour", "Behaviour"], ["tags", "Tags"]] as const;
 const MOODS = ['😎', '🧘', '🎯', '🤔', '😤', '😰'];
 
 export function Futures() {
@@ -81,10 +83,10 @@ export function Futures() {
           <div className="max-w-[1240px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <button className="ink-icon-btn md:hidden -ml-1.5" onClick={() => document.dispatchEvent(new CustomEvent('toggleMobileSidebar'))} aria-label="Menu"><Menu className="w-4 h-4" /></button>
-              <h1 className="text-[19px] ink-grad hidden sm:block">Futures</h1>
+              <h1 className="text-[19px] ink-grad hidden lg:block">Futures</h1>
             </div>
-            <Seg value={view} onChange={v => setView(v)} options={VIEWS} />
-            <div className="flex items-center gap-2">
+            <div className="min-w-0 overflow-x-auto no-scrollbar"><Seg value={view} onChange={v => setView(v)} options={VIEWS} /></div>
+            <div className="flex items-center gap-2 shrink-0">
               <button className="ink-btn-ghost" onClick={() => setIsImportOpen(true)} aria-label="Import"><UploadCloud className="w-3.5 h-3.5" /><span className="hidden sm:inline">Import</span></button>
               <button className="ink-btn" onClick={openNew}><Plus className="w-3.5 h-3.5" /><span className="hidden sm:inline">Log trade</span></button>
               <div className="hidden md:block"><ThemeToggle /></div>
@@ -120,6 +122,9 @@ export function Futures() {
               {view === "journal" && <JournalView trades={trades} journals={dailyJournals} day={selectedDay} setDay={setSelectedDay} onOpen={setDrawerTrade} onNew={openNew} onImport={() => setIsImportOpen(true)} onSave={saveDailyJournal} />}
               {view === "trades" && <TradesView trades={ranged} loading={loading} range={range} setRange={setRange} onOpen={setDrawerTrade} onNew={openNew} onImport={() => setIsImportOpen(true)} />}
               {view === "insights" && <InsightsView trades={ranged} allTrades={trades} journals={dailyJournals} range={range} setRange={setRange} onDay={goToDay} onNew={openNew} onImport={() => setIsImportOpen(true)} />}
+              {(view === "behaviour" || view === "tags") && (trades.length === 0
+                ? <div className="ink-card"><Empty title={view === "tags" ? "Tags start with your first trades" : "Behaviour starts with your first trades"} body="Log or import trades and this page fills in from them." onNew={openNew} onImport={() => setIsImportOpen(true)} /></div>
+                : view === "behaviour" ? <BehaviourView trades={ranged} right={<Seg value={range} onChange={v => setRange(v)} options={RANGES} />} /> : <TagsView trades={ranged} right={<Seg value={range} onChange={v => setRange(v)} options={RANGES} />} />)}
             </motion.div>
           </AnimatePresence>
         </main>

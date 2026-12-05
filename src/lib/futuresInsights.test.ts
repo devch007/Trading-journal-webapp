@@ -53,3 +53,46 @@ describe('coachDay', () => {
     expect(coachDay([t('2026-11-09', '09:30', 90)], [], true)[0].tone).toBe('info');
   });
 });
+
+import { behaviourReport, tagReport, prefersR } from './futuresInsights';
+
+describe('behaviourReport', () => {
+  const trades = [
+    t('2026-11-02', '09:30', -50, { durationMinutes: 5 }), t('2026-11-02', '09:37', -80, { durationMinutes: 2 }), t('2026-11-02', '10:30', 200),
+    t('2026-11-03', '09:30', 100), t('2026-11-03', '10:00', -40), t('2026-11-03', '10:20', 60), t('2026-11-03', '11:00', -300),
+  ];
+  const r = behaviourReport(trades);
+  it('buckets the wait after a loss from the previous exit', () => {
+    expect(r.wait.map(w => w.dots.length)).toEqual([1, 0, 1, 1]); // 2 min, 20 min, 51 min
+    expect(r.wait[0].net).toBe(-80);
+  });
+  it('ranks trades by their order in the day and prices a daily limit', () => {
+    expect(r.tradeOfDay.map(x => x.label)).toEqual(['1st trade', '2nd trade', '3rd trade', '4th trade']);
+    expect(r.limitCost[3]).toBe(-300); expect(r.limitCost[1]).toBe(-160);
+  });
+  it('tracks how days end after the first trade', () => {
+    const d = r.dayAfter[1];
+    expect(d.lost.days.length).toBe(1); expect(d.lost.green).toBe(1); expect(d.lost.restNet).toBe(120);
+    expect(d.won.days.length).toBe(1); expect(d.won.green).toBe(0); expect(d.won.restNet).toBe(-280);
+  });
+  it('measures drawdown from the running high', () => {
+    expect(r.drawdown.deepest).toBe(-300); expect(r.drawdown.current).toBe(-300);
+    expect(r.drawdown.series[1].dd).toBe(-50);
+  });
+  it('uses dollars unless most trades have a planned risk', () => {
+    expect(r.useR).toBe(false);
+    expect(prefersR([t('2026-11-02', '09:30', 10, { rMultiple: 1 })])).toBe(true);
+  });
+});
+
+describe('tagReport', () => {
+  it('combines tags, feelings and mistakes and hides import markers', () => {
+    const { tags } = tagReport([
+      t('2026-11-02', '09:30', 100, { tags: ['IMPORTED', 'A+'], emotions: ['🧘'] }),
+      t('2026-11-02', '10:30', -60, { mistakes: ['FOMO Entry'], emotions: ['🧘'] }),
+    ]);
+    expect(tags.map(x => x.id)).toEqual(['Tag:A+', 'Feeling:🧘 Calm', 'Mistake:FOMO Entry']);
+    const calm = tags[1];
+    expect(calm.n).toBe(2); expect(calm.winRate).toBe(50); expect(calm.net).toBe(40); expect(calm.trend).toEqual([0, 100, 40]); expect(calm.avgRR).toBe(1.67);
+  });
+});
