@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseFuturesCsv, parseTradovatePositionHistory, splitContractCode, parseCsv, detectCsvFormat } from './futuresImport';
+import { parseFuturesCsv, parseTradovatePositionHistory, splitContractCode, parseCsv, detectCsvFormat, findAssumedFeeTrades } from './futuresImport';
 
 const SAMPLE = `Position ID,Timestamp,Trade Date,Net Pos,Net Price,Bought,Avg. Buy,Sold,Avg. Sell,Account,Contract,Product,Product Description,_priceFormat,_priceFormatType,_tickSize,Pair ID,Buy Fill ID,Sell Fill ID,Paired Qty,Buy Price,Sell Price,P/L,Currency,Bought Timestamp,Sold Timestamp
 756090820012,12/04/2026 19:39:24,2026-12-04,0,,2,3749.0,2,3733.9,ACC,MGCG7,MGC,E-Micro Gold,-1,0,0.1,756090820031,756090820026,756090820007,1,3748.9,3734.2,-147.00,USD,12/04/2026 19:39:24,12/04/2026 19:23:19
@@ -40,11 +40,23 @@ describe('tradovate position history', () => {
     expect(mnqLong2.durationMinutes).toBe(2);
     expect(trades.reduce((s, t) => s + t.pnl, 0)).toBeCloseTo(72, 2);
   });
-  it('applies default fees per contract', () => {
-    const trades = parseTradovatePositionHistory(SAMPLE);
-    const mnqShort = trades[1];
-    expect(mnqShort.fees).toBe(4.8); // 4 contracts × $1.20
-    expect(mnqShort.pnl).toBe(303.2);
+  it('matches the broker P/L exactly by default and only subtracts fees when asked', () => {
+    const plain = parseTradovatePositionHistory(SAMPLE);
+    expect(plain.map(t => t.pnl)).toEqual([-301, 308, -136, 201]);
+    expect(plain.every(t => t.fees === 0)).toBe(true);
+    expect(plain.reduce((s, t) => s + t.pnl, 0)).toBe(72);
+    const withFees = parseTradovatePositionHistory(SAMPLE, { feesPerContract: 1.2 });
+    expect(withFees[1].fees).toBe(4.8); expect(withFees[1].pnl).toBe(303.2);
+  });
+  it('finds imported trades saved with an assumed fee and restores the broker figure', () => {
+    const old = parseTradovatePositionHistory(SAMPLE, { feesPerContract: 1.2 }).map((t, i) => ({ ...t, id: `t${i}`, userId: 'u', createdAt: '' })) as any[];
+    old[0].fees = 2.8; old[0].pnl = -303.8; // MGC default is $1.40 a contract
+    const fixes = findAssumedFeeTrades(old);
+    expect(fixes).toHaveLength(4);
+    expect(fixes.reduce((s, f) => s + f.patch.pnl, 0)).toBe(72);
+    expect(fixes[0].patch).toEqual({ fees: 0, pnl: -301, isPositive: false });
+    expect(findAssumedFeeTrades(old.map(t => ({ ...t, fees: 0, pnl: t.grossPnl })))).toEqual([]);
+    expect(findAssumedFeeTrades(old.map(t => ({ ...t, tags: [] })))).toEqual([]);
   });
   it('can keep one trade per fill pair', () => {
     const trades = parseFuturesCsv(SAMPLE, { groupScaledFills: false }).trades;

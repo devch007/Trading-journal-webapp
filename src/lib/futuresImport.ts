@@ -76,6 +76,7 @@ export interface ParseOptions {
   /** merge fills that were closed at the same timestamp in the same position & direction */
   groupScaledFills?: boolean;
   /** round-turn fees per contract; defaults to the contract spec */
+  /** Commission per contract to subtract. Broker exports report P/L before fees, so the default is none. */
   feesPerContract?: number | null;
 }
 
@@ -115,14 +116,14 @@ function buildTrade(group: PairRow[], opts: ParseOptions): ImportedFuturesTrade 
   const tickSize = first.tickSize > 0 ? first.tickSize : resolveTickSpec(root).tickSize;
   const tickValue = spec && spec.tickSize === tickSize ? spec.tickValue : resolveTickSpec(root, tickSize).tickValue;
   const brokerPnl = Number(group.reduce((s, g) => s + g.pnl, 0).toFixed(2));
-  const feePer = opts.feesPerContract != null ? opts.feesPerContract : (spec?.defaultFees ?? 0);
+  const feePer = opts.feesPerContract ?? 0;
   const fees = Number((feePer * qty).toFixed(2));
   const calc = calculateFuturesPnl({ symbol: root, direction, entry, exit, contracts: qty, fees, tickSize, tickValue });
   const warnings: string[] = [];
   if (!spec) warnings.push(`Unknown contract ${root}: tick value assumed $${tickValue}`);
-  // Prefer broker P/L when it disagrees with our tick math (e.g. unusual tick value)
-  const gross = Math.abs(calc.grossPnl - brokerPnl) > Math.max(1, Math.abs(brokerPnl) * 0.02) ? brokerPnl : calc.grossPnl;
-  if (gross !== calc.grossPnl) warnings.push(`Used broker P/L ${brokerPnl} (tick math gave ${calc.grossPnl})`);
+  // The broker's own P/L is the source of truth; tick math is only a cross-check
+  const gross = brokerPnl;
+  if (Math.abs(calc.grossPnl - brokerPnl) > Math.max(1, Math.abs(brokerPnl) * 0.02)) warnings.push(`Broker P/L ${brokerPnl} differs from tick math ${calc.grossPnl}; broker figure used`);
   const net = Number((gross - fees).toFixed(2));
   const durationMinutes = Math.max(0, Math.round((exitTs.getTime() - entryTs.getTime()) / 60000));
   return {
@@ -172,7 +173,7 @@ export function parseGenericFuturesCsv(text: string, opts: ParseOptions = {}): I
     const spec = getContractSpec(root);
     const entryTs = parseBrokerTimestamp(H(r, 'entrytime', 'opentime', 'date', 'datetime', 'time', 'boughttimestamp')) || new Date();
     const exitTs = parseBrokerTimestamp(H(r, 'exittime', 'closetime', 'soldtimestamp')) || entryTs;
-    const feePer = opts.feesPerContract != null ? opts.feesPerContract : (spec?.defaultFees ?? 0);
+    const feePer = opts.feesPerContract ?? 0;
     const feeCol = num(H(r, 'fees', 'commission', 'commissions'));
     const fees = Number((!isNaN(feeCol) ? Math.abs(feeCol) : feePer * qty).toFixed(2));
     const { tickSize, tickValue } = resolveTickSpec(root);
@@ -221,7 +222,7 @@ export function extractedToFutures(items: ExtractedTrade[], opts: ParseOptions =
     const entry = num(String(t.entry_price ?? '')); const exit = num(String(t.exit_price ?? ''));
     const spec = getContractSpec(root);
     const entryTs = parseBrokerTimestamp(t.date_time || '') || new Date();
-    const feePer = opts.feesPerContract != null ? opts.feesPerContract : (spec?.defaultFees ?? 0);
+    const feePer = opts.feesPerContract ?? 0;
     const fees = Number((t.commission != null && !isNaN(Number(t.commission)) ? Math.abs(Number(t.commission)) : feePer * qty).toFixed(2));
     const { tickSize, tickValue } = resolveTickSpec(root);
     const valid = !isNaN(entry) && !isNaN(exit);
@@ -255,4 +256,18 @@ export function isDuplicate(candidate: ImportedFuturesTrade, existing: FuturesTr
 export function stripImportMeta(t: ImportedFuturesTrade): Omit<FuturesTrade, 'id' | 'createdAt' | 'userId'> {
   const { importKey, brokerPnl, source, warnings, ...rest } = t;
   return rest;
+}
+
+/**
+ * Imported trades saved before fees became opt-in had an assumed commission subtracted from the broker's P/L.
+ * Returns the correction for each such trade so its profit matches the broker again.
+ */
+export function findAssumedFeeTrades(trades: FuturesTrade[]): { id: string; fees: number; patch: Pick<FuturesTrade, 'fees' | 'pnl' | 'isPositive'> }[] {
+  return trades.flatMap(t => {
+    const spec = getContractSpec(t.symbol); const fees = Number(t.fees) || 0;
+    if (!spec || fees <= 0 || !(t.tags || []).includes('IMPORTED')) return [];
+    if (Math.abs(fees - spec.defaultFees * t.contracts) > 0.011 || Math.abs(t.grossPnl - fees - t.pnl) > 0.011) return [];
+    const pnl = Number(Number(t.grossPnl).toFixed(2));
+    return [{ id: t.id, fees, patch: { fees: 0, pnl, isPositive: pnl >= 0 } }];
+  });
 }

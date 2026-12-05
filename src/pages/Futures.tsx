@@ -12,6 +12,7 @@ import { FuturesTradeDrawer } from "../components/FuturesTradeDrawer";
 import { FuturesImportModal } from "../components/FuturesImportModal";
 import { calculateFuturesIntelligence, gradeTradingDay } from "../lib/futuresMath";
 import { coachDay } from "../lib/futuresInsights";
+import { findAssumedFeeTrades } from "../lib/futuresImport";
 import { getContractSpec } from "../constants/futuresContracts";
 import type { FuturesTrade, FuturesDailyJournal } from "../types/database";
 import { InsightsView } from "../components/futures/InsightsView";
@@ -73,6 +74,16 @@ export function Futures() {
     setEditingTrade(null);
   };
 
+  // Imports made before fees became opt-in subtracted an assumed commission from the broker's profit
+  const feeFixes = useMemo(() => findAssumedFeeTrades(allTrades), [allTrades]);
+  const feeFixTotal = feeFixes.reduce((s, f) => s + f.fees, 0);
+  const [fixing, setFixing] = useState(false);
+  const [fixFailed, setFixFailed] = useState(false);
+  const applyFeeFixes = async () => {
+    setFixing(true); setFixFailed(false);
+    try { for (const f of feeFixes) await updateTrades([f.id], f.patch); } catch { setFixFailed(true); } finally { setFixing(false); }
+  };
+
   const goToDay = (d: Date) => { setSelectedDay(d); setView("journal"); };
   const tableMissing = error && error.toLowerCase().includes('futures_');
 
@@ -116,6 +127,12 @@ export function Futures() {
             <div className="ink-card p-4 mb-5 flex items-start gap-3 text-[13px]">
               <Database className="w-4 h-4 mt-0.5 shrink-0" style={{ color: 'var(--i-warn)' }} />
               <p className="ink-t2"><span style={{ color: 'var(--i-tx)' }}>One-time setup needed.</span> Run <span className="ink-mono text-[12px]">supabase/migrations/20261205_futures_journal.sql</span> in the Supabase SQL editor, then reload. Until then trades can't be saved.</p>
+            </div>
+          )}
+          {feeFixes.length > 0 && (
+            <div className="ink-card p-4 mb-5 flex flex-col sm:flex-row sm:items-center gap-3 text-[13px]">
+              <p className="ink-t2 flex-1"><span style={{ color: 'var(--i-tx)', fontWeight: 500 }}>{feeFixes.length} imported trade{feeFixes.length === 1 ? ' shows' : 's show'} ${feeFixTotal.toFixed(2)} less profit than your broker.</span> An estimated commission was subtracted at import. {fixFailed && <span className="ink-down">Couldn't update, try again.</span>}</p>
+              <button className="ink-btn shrink-0" onClick={applyFeeFixes} disabled={fixing}>{fixing ? 'Fixing…' : 'Match broker profit'}</button>
             </div>
           )}
           <AnimatePresence mode="wait">

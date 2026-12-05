@@ -155,8 +155,8 @@ export function FuturesImportModal({ isOpen, onClose, existing, onImport }: Prop
                         </button>
                       )}
                       {format_ !== 'vision' && (
-                        <label className="flex items-center gap-2 text-[12px] ink-t2">Fees per contract
-                          <input type="number" step="0.01" placeholder="auto" value={feesPerContract} onChange={e => setFeesPerContract(e.target.value)} className="ink-input ink-tnum" style={{ width: 76, padding: '5px 9px', fontSize: 12 }} />
+                        <label className="flex items-center gap-2 text-[12px] ink-t2" title="Broker files show profit before commissions. Leave empty to match the broker exactly.">Fees per contract
+                          <input type="number" step="0.01" placeholder="none" value={feesPerContract} onChange={e => setFeesPerContract(e.target.value)} className="ink-input ink-tnum" style={{ width: 76, padding: '5px 9px', fontSize: 12 }} />
                         </label>
                       )}
                     </div>
