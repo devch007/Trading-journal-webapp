@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseFuturesCsv, parseTradovatePositionHistory, splitContractCode, parseCsv, detectCsvFormat, findAssumedFeeTrades } from './futuresImport';
+import { parseFuturesCsv, parseTradovatePositionHistory, splitContractCode, parseCsv, detectCsvFormat, findFeeFixes, hasLegacyFees, detectFeePlan } from './futuresImport';
 
 const SAMPLE = `Position ID,Timestamp,Trade Date,Net Pos,Net Price,Bought,Avg. Buy,Sold,Avg. Sell,Account,Contract,Product,Product Description,_priceFormat,_priceFormatType,_tickSize,Pair ID,Buy Fill ID,Sell Fill ID,Paired Qty,Buy Price,Sell Price,P/L,Currency,Bought Timestamp,Sold Timestamp
 756090820012,12/04/2026 19:39:24,2026-12-04,0,,2,3749.0,2,3733.9,ACC,MGCG7,MGC,E-Micro Gold,-1,0,0.1,756090820031,756090820026,756090820007,1,3748.9,3734.2,-147.00,USD,12/04/2026 19:39:24,12/04/2026 19:23:19
@@ -48,15 +48,27 @@ describe('tradovate position history', () => {
     const withFees = parseTradovatePositionHistory(SAMPLE, { feesPerContract: 1.2 });
     expect(withFees[1].fees).toBe(4.8); expect(withFees[1].pnl).toBe(303.2);
   });
-  it('finds imported trades saved with an assumed fee and restores the broker figure', () => {
-    const old = parseTradovatePositionHistory(SAMPLE, { feesPerContract: 1.2 }).map((t, i) => ({ ...t, id: `t${i}`, userId: 'u', createdAt: '' })) as any[];
-    old[0].fees = 2.8; old[0].pnl = -303.8; // MGC default is $1.40 a contract
-    const fixes = findAssumedFeeTrades(old);
-    expect(fixes).toHaveLength(4);
-    expect(fixes.reduce((s, f) => s + f.patch.pnl, 0)).toBe(72);
-    expect(fixes[0].patch).toEqual({ fees: 0, pnl: -301, isPositive: false });
-    expect(findAssumedFeeTrades(old.map(t => ({ ...t, fees: 0, pnl: t.grossPnl })))).toEqual([]);
-    expect(findAssumedFeeTrades(old.map(t => ({ ...t, tags: [] })))).toEqual([]);
+  it('applies Tradeify round-trip fees per contract', () => {
+    const t = parseTradovatePositionHistory(SAMPLE, { feePlan: 'tradeify' });
+    expect(t.map(x => x.fees)).toEqual([4.24, 7.28, 3.64, 1.82]);
+    expect(Number(t.reduce((s, x) => s + x.fees, 0).toFixed(2))).toBe(16.98);
+    expect(Number(t.reduce((s, x) => s + x.pnl, 0).toFixed(2))).toBe(55.02);
+    expect(Number(t.reduce((s, x) => s + x.grossPnl, 0).toFixed(2))).toBe(72);
+  });
+  it('recognises a Tradeify account and corrects trades imported earlier', () => {
+    expect(detectFeePlan('Account,Contract\nTDFYG25872579805,MNQZ6')).toBe('tradeify');
+    expect(detectFeePlan('Account,Contract\nAPEX123,MNQZ6')).toBe(null);
+    const mk = (opts: any) => parseTradovatePositionHistory(SAMPLE, opts).map((t, i) => ({ ...t, id: 't' + i, userId: 'u', createdAt: '' })) as any[];
+    const legacy = mk({ feesPerContract: 1.2 }); legacy[0].fees = 2.8; legacy[0].pnl = -303.8; // old MGC estimate
+    expect(hasLegacyFees(legacy)).toBe(true);
+    for (const start of [legacy, mk({})]) {
+      const fixes = findFeeFixes(start, 'tradeify');
+      expect(fixes).toHaveLength(4);
+      expect(Number(fixes.reduce((s, f) => s + f.patch.pnl, 0).toFixed(2))).toBe(55.02);
+    }
+    expect(findFeeFixes(mk({ feePlan: 'tradeify' }), 'tradeify')).toEqual([]);
+    expect(Number(findFeeFixes(mk({ feePlan: 'tradeify' }), 'none').reduce((s, f) => s + f.patch.pnl, 0).toFixed(2))).toBe(72);
+    expect(findFeeFixes(mk({ feesPerContract: 0.77 }), 'tradeify')).toEqual([]); // hand-typed fee is left alone
   });
   it('can keep one trade per fill pair', () => {
     const trades = parseFuturesCsv(SAMPLE, { groupScaledFills: false }).trades;

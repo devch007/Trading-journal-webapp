@@ -1,20 +1,27 @@
 import React, { useState, useMemo, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { X, UploadCloud, Loader2, Check, Info } from "lucide-react";
-import { parseFuturesCsv, extractedToFutures, isDuplicate, stripImportMeta, type ImportedFuturesTrade } from "../lib/futuresImport";
+import { parseFuturesCsv, extractedToFutures, isDuplicate, stripImportMeta, detectFeePlan, FEE_PLANS, type FeePlan, type ImportedFuturesTrade } from "../lib/futuresImport";
 import { analyzeTradeScreenshot } from "../lib/aiVision";
 import type { FuturesTrade } from "../types/database";
 import { format } from "date-fns";
-import { EASE, money, tone, signed, fmtDuration, SideChip } from "./futures/ui";
+import { EASE, money, tone, signed, fmtDuration, SideChip, Seg } from "./futures/ui";
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   existing: FuturesTrade[];
   onImport: (trades: Omit<FuturesTrade, 'id' | 'createdAt' | 'userId'>[]) => Promise<void>;
+  /** Fee schedule remembered for this journal */
+  feePlan?: FeePlan | null;
+  onFeePlanChange?: (plan: FeePlan) => void;
 }
 
-export function FuturesImportModal({ isOpen, onClose, existing, onImport }: Props) {
+export function FuturesImportModal({ isOpen, onClose, existing, onImport, feePlan, onFeePlanChange }: Props) {
+  const [plan, setPlanState] = useState<FeePlan>(feePlan || 'none');
+  React.useEffect(() => { if (feePlan) setPlanState(feePlan); }, [feePlan]);
+  const setPlan = (p: FeePlan) => { setPlanState(p); onFeePlanChange?.(p); };
+  const [detected, setDetected] = useState(false);
   const [rawCsv, setRawCsv] = useState<string | null>(null);
   const [fileName, setFileName] = useState("");
   const [format_, setFormat] = useState<'tradovate' | 'generic' | 'unknown' | 'vision' | null>(null);
@@ -33,8 +40,8 @@ export function FuturesImportModal({ isOpen, onClose, existing, onImport }: Prop
   const rows = useMemo<ImportedFuturesTrade[]>(() => {
     if (visionRows) return visionRows;
     if (!rawCsv) return [];
-    return parseFuturesCsv(rawCsv, { groupScaledFills: groupFills, feesPerContract: feeOpt }).trades;
-  }, [rawCsv, groupFills, feeOpt, visionRows]);
+    return parseFuturesCsv(rawCsv, { groupScaledFills: groupFills, feesPerContract: feeOpt, feePlan: plan }).trades;
+  }, [rawCsv, groupFills, feeOpt, visionRows, plan]);
 
   const dupKeys = useMemo(() => new Set(rows.filter(r => isDuplicate(r, existing)).map(r => r.importKey)), [rows, existing]);
 
@@ -60,13 +67,16 @@ export function FuturesImportModal({ isOpen, onClose, existing, onImport }: Prop
     setBusy('parsing'); setVisionRows(null);
     try {
       const text = await file.text();
-      const { format, trades } = parseFuturesCsv(text, { groupScaledFills: groupFills, feesPerContract: feeOpt });
+      const found = detectFeePlan(text);
+      setDetected(!!found);
+      if (found && found !== plan) setPlan(found);
+      const { format, trades } = parseFuturesCsv(text, { groupScaledFills: groupFills, feesPerContract: feeOpt, feePlan: found || plan });
       setFormat(format); setRawCsv(text);
       if (format === 'unknown') setError('Could not recognise this CSV. Supported: Tradovate Position History, or any CSV with symbol, side, qty, entry, exit columns.');
       else if (trades.length === 0) setError('The file was recognised but contained no complete fill pairs.');
     } catch (e: any) { setError(e?.message || 'Could not read file'); }
     finally { setBusy(null); }
-  }, [groupFills, feeOpt]);
+  }, [groupFills, feeOpt, plan]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggle = (k: string) => setSelected(s => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
   const chosen = rows.filter(r => selected.has(r.importKey));
@@ -155,13 +165,19 @@ export function FuturesImportModal({ isOpen, onClose, existing, onImport }: Prop
                         </button>
                       )}
                       {format_ !== 'vision' && (
-                        <label className="flex items-center gap-2 text-[12px] ink-t2" title="Broker files show profit before commissions. Leave empty to match the broker exactly.">Fees per contract
-                          <input type="number" step="0.01" placeholder="none" value={feesPerContract} onChange={e => setFeesPerContract(e.target.value)} className="ink-input ink-tnum" style={{ width: 76, padding: '5px 9px', fontSize: 12 }} />
+                        <span className="flex items-center gap-2 text-[12px] ink-t2" title="Broker files show profit before commissions. Pick your firm to subtract its fees.">Fees
+                          <Seg value={plan} onChange={v => setPlan(v)} options={(Object.keys(FEE_PLANS) as FeePlan[]).map(k => [k, k === 'none' ? 'None' : FEE_PLANS[k].label] as const)} />
+                        </span>
+                      )}
+                      {format_ !== 'vision' && (
+                        <label className="flex items-center gap-2 text-[12px] ink-t2" title="Overrides the plan with your own fee per contract.">or per contract
+                          <input type="number" step="0.01" placeholder="—" value={feesPerContract} onChange={e => setFeesPerContract(e.target.value)} className="ink-input ink-tnum" style={{ width: 76, padding: '5px 9px', fontSize: 12 }} />
                         </label>
                       )}
                     </div>
                   </div>
 
+                  {format_ !== 'vision' && plan !== 'none' && feeOpt == null && <p className="text-[12px] ink-t3">{detected ? `${FEE_PLANS[plan].label} account detected. ` : ''}Net P&L below is the broker's profit minus {FEE_PLANS[plan].label} fees ({Object.entries(FEE_PLANS[plan].perContract).map(([k, v]) => `${k} $${v.toFixed(2)}`).join(', ')} per contract, round trip).</p>}
                   {format_ === 'vision' && <p className="ink-well px-4 py-3 text-[12px] ink-t2">Read by AI from your screenshot. Check contract, side, size and prices before importing.</p>}
 
                   <div className="overflow-x-auto rounded-xl" style={{ border: '1px solid var(--i-line)' }}>

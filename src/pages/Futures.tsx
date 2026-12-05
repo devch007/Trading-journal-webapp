@@ -12,7 +12,7 @@ import { FuturesTradeDrawer } from "../components/FuturesTradeDrawer";
 import { FuturesImportModal } from "../components/FuturesImportModal";
 import { calculateFuturesIntelligence, gradeTradingDay } from "../lib/futuresMath";
 import { coachDay } from "../lib/futuresInsights";
-import { findAssumedFeeTrades } from "../lib/futuresImport";
+import { findFeeFixes, hasLegacyFees, FEE_PLANS, type FeePlan } from "../lib/futuresImport";
 import { getContractSpec } from "../constants/futuresContracts";
 import type { FuturesTrade, FuturesDailyJournal } from "../types/database";
 import { InsightsView } from "../components/futures/InsightsView";
@@ -75,13 +75,18 @@ export function Futures() {
   };
 
   // Imports made before fees became opt-in subtracted an assumed commission from the broker's profit
-  const feeFixes = useMemo(() => findAssumedFeeTrades(allTrades), [allTrades]);
-  const feeFixTotal = feeFixes.reduce((s, f) => s + f.fees, 0);
+  // and the right fees depend on the trader's firm, so the choice is remembered and applied to imported trades.
+  const [feePlan, setFeePlanState] = useState<FeePlan | null>(() => { try { const v = localStorage.getItem('tradex_futures_fee_plan'); return v && v in FEE_PLANS ? (v as FeePlan) : null; } catch { return null; } });
+  const setFeePlan = useCallback((p: FeePlan) => { setFeePlanState(p); try { localStorage.setItem('tradex_futures_fee_plan', p); } catch { /* private mode */ } }, []);
+  const feeFixes = useMemo(() => (feePlan ? findFeeFixes(allTrades, feePlan) : []), [allTrades, feePlan]);
+  const askFeePlan = !feePlan && hasLegacyFees(allTrades);
+  const feeFixDelta = feeFixes.reduce((s, f) => s + (f.from - f.to), 0);
   const [fixing, setFixing] = useState(false);
   const [fixFailed, setFixFailed] = useState(false);
-  const applyFeeFixes = async () => {
+  const applyFeeFixes = async (plan: FeePlan) => {
+    if (plan !== feePlan) setFeePlan(plan);
     setFixing(true); setFixFailed(false);
-    try { for (const f of feeFixes) await updateTrades([f.id], f.patch); } catch { setFixFailed(true); } finally { setFixing(false); }
+    try { for (const f of findFeeFixes(allTrades, plan)) await updateTrades([f.id], f.patch); } catch { setFixFailed(true); } finally { setFixing(false); }
   };
 
   const goToDay = (d: Date) => { setSelectedDay(d); setView("journal"); };
@@ -106,7 +111,7 @@ export function Futures() {
           </div>
         </header>
 
-        <FuturesImportModal isOpen={isImportOpen} onClose={() => setIsImportOpen(false)} existing={allTrades} onImport={addTrades} />
+        <FuturesImportModal isOpen={isImportOpen} onClose={() => setIsImportOpen(false)} existing={allTrades} onImport={addTrades} feePlan={feePlan} onFeePlanChange={setFeePlan} />
         <FuturesTradeModal isOpen={isModalOpen} onClose={() => { setIsModalOpen(false); setEditingTrade(null); }} onSubmit={handleSubmit} trade={editingTrade} defaultDate={view === 'journal' ? selectedDay : undefined} />
         <AnimatePresence>
           {drawerTrade && (
@@ -129,16 +134,25 @@ export function Futures() {
               <p className="ink-t2"><span style={{ color: 'var(--i-tx)' }}>One-time setup needed.</span> Run <span className="ink-mono text-[12px]">supabase/migrations/20261205_futures_journal.sql</span> in the Supabase SQL editor, then reload. Until then trades can't be saved.</p>
             </div>
           )}
-          {feeFixes.length > 0 && (
+          {askFeePlan && (
             <div className="ink-card p-4 mb-5 flex flex-col sm:flex-row sm:items-center gap-3 text-[13px]">
-              <p className="ink-t2 flex-1"><span style={{ color: 'var(--i-tx)', fontWeight: 500 }}>{feeFixes.length} imported trade{feeFixes.length === 1 ? ' shows' : 's show'} ${feeFixTotal.toFixed(2)} less profit than your broker.</span> An estimated commission was subtracted at import. {fixFailed && <span className="ink-down">Couldn't update, try again.</span>}</p>
-              <button className="ink-btn shrink-0" onClick={applyFeeFixes} disabled={fixing}>{fixing ? 'Fixing…' : 'Match broker profit'}</button>
+              <p className="ink-t2 flex-1"><span style={{ color: 'var(--i-tx)', fontWeight: 500 }}>Which fees should your imported trades use?</span> They currently carry a rough estimate. {fixFailed && <span className="ink-down">Couldn't update, try again.</span>}</p>
+              <div className="flex gap-2 shrink-0">
+                <button className="ink-btn" onClick={() => applyFeeFixes('tradeify')} disabled={fixing}>{fixing ? 'Updating…' : 'Tradeify fees'}</button>
+                <button className="ink-btn-ghost" onClick={() => applyFeeFixes('none')} disabled={fixing}>No fees</button>
+              </div>
+            </div>
+          )}
+          {feePlan && feeFixes.length > 0 && (
+            <div className="ink-card p-4 mb-5 flex flex-col sm:flex-row sm:items-center gap-3 text-[13px]">
+              <p className="ink-t2 flex-1"><span style={{ color: 'var(--i-tx)', fontWeight: 500 }}>{feeFixes.length} imported trade{feeFixes.length === 1 ? " doesn't" : "s don't"} match {feePlan === 'none' ? 'your no-fee setting' : `${FEE_PLANS[feePlan].label} fees`}.</span> Updating changes net profit by {money(feeFixDelta)}. {fixFailed && <span className="ink-down">Couldn't update, try again.</span>}</p>
+              <button className="ink-btn shrink-0" onClick={() => applyFeeFixes(feePlan)} disabled={fixing}>{fixing ? 'Updating…' : feePlan === 'none' ? 'Remove fees' : `Apply ${FEE_PLANS[feePlan].label} fees`}</button>
             </div>
           )}
           <AnimatePresence mode="wait">
             <motion.div key={view} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.22, ease: EASE }}>
               {view === "journal" && <JournalView trades={trades} journals={dailyJournals} day={selectedDay} setDay={setSelectedDay} onOpen={setDrawerTrade} onNew={openNew} onImport={() => setIsImportOpen(true)} onSave={saveDailyJournal} />}
-              {view === "trades" && <TradesView trades={ranged} loading={loading} range={range} setRange={setRange} onOpen={setDrawerTrade} onDelete={deleteTrades} onNew={openNew} onImport={() => setIsImportOpen(true)} />}
+              {view === "trades" && <TradesView trades={ranged} loading={loading} range={range} setRange={setRange} onOpen={setDrawerTrade} onDelete={deleteTrades} feePlan={feePlan} onFeePlan={setFeePlan} onNew={openNew} onImport={() => setIsImportOpen(true)} />}
               {view === "insights" && (trades.length === 0
                 ? <div className="ink-card"><Empty title="Insights start with your first trades" body="Log or import trades and this page fills in from them." onNew={openNew} onImport={() => setIsImportOpen(true)} /></div>
                 : <InsightsView trades={ranged} allTrades={trades} journals={dailyJournals} range={range} setRange={setRange} onDay={goToDay} />)}
@@ -446,7 +460,7 @@ function ChartTip({ active, payload, label: _l, ...rest }: any) {
 
 /* ───────────────────────── Trades ───────────────────────── */
 
-function TradesView({ trades, loading, range, setRange, onOpen, onDelete, onNew, onImport }: { trades: FuturesTrade[]; loading: boolean; range: Range; setRange: (r: Range) => void; onOpen: (t: FuturesTrade) => void; onDelete: (ids: string[]) => Promise<void>; onNew: () => void; onImport: () => void }) {
+function TradesView({ trades, loading, range, setRange, onOpen, onDelete, feePlan, onFeePlan, onNew, onImport }: { feePlan: FeePlan | null; onFeePlan: (p: FeePlan) => void; trades: FuturesTrade[]; loading: boolean; range: Range; setRange: (r: Range) => void; onOpen: (t: FuturesTrade) => void; onDelete: (ids: string[]) => Promise<void>; onNew: () => void; onImport: () => void }) {
   const [symbol, setSymbol] = useState("ALL");
   const [side, setSide] = useState<"ALL" | "LONG" | "SHORT">("ALL");
   const [shownDays, setShownDays] = useState(10);
@@ -480,6 +494,7 @@ function TradesView({ trades, loading, range, setRange, onOpen, onDelete, onNew,
           <p className="text-[13px] ink-t3 mt-2.5">{list.length} trade{list.length === 1 ? '' : 's'} · net <span className={`ink-num ${tone(net)}`}>{money(net)}</span> after fees</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <span className="inline-flex items-center gap-2 text-[12px] ink-t3" title="Fees subtracted from imported trades">Fees <Seg value={feePlan || 'none'} onChange={v => onFeePlan(v)} options={(Object.keys(FEE_PLANS) as FeePlan[]).map(k => [k, k === 'none' ? 'None' : FEE_PLANS[k].label] as const)} /></span>
           <Seg value={side} onChange={v => setSide(v)} options={[["ALL", "All"], ["LONG", "Long"], ["SHORT", "Short"]] as const} />
           <Seg value={range} onChange={setRange} options={RANGES} />
         </div>

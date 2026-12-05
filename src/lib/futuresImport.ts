@@ -78,6 +78,8 @@ export interface ParseOptions {
   /** round-turn fees per contract; defaults to the contract spec */
   /** Commission per contract to subtract. Broker exports report P/L before fees, so the default is none. */
   feesPerContract?: number | null;
+  /** Prop-firm fee schedule to apply when no per-contract fee is typed in */
+  feePlan?: FeePlan | null;
 }
 
 interface PairRow {
@@ -116,11 +118,12 @@ function buildTrade(group: PairRow[], opts: ParseOptions): ImportedFuturesTrade 
   const tickSize = first.tickSize > 0 ? first.tickSize : resolveTickSpec(root).tickSize;
   const tickValue = spec && spec.tickSize === tickSize ? spec.tickValue : resolveTickSpec(root, tickSize).tickValue;
   const brokerPnl = Number(group.reduce((s, g) => s + g.pnl, 0).toFixed(2));
-  const feePer = opts.feesPerContract ?? 0;
+  const feePer = opts.feesPerContract ?? planFee(opts.feePlan, root) ?? 0;
   const fees = Number((feePer * qty).toFixed(2));
   const calc = calculateFuturesPnl({ symbol: root, direction, entry, exit, contracts: qty, fees, tickSize, tickValue });
   const warnings: string[] = [];
   if (!spec) warnings.push(`Unknown contract ${root}: tick value assumed $${tickValue}`);
+  if (opts.feesPerContract == null && opts.feePlan && opts.feePlan !== 'none' && planFee(opts.feePlan, root) == null) warnings.push(`No ${FEE_PLANS[opts.feePlan].label} fee on file for ${root}: no fee subtracted. Type a fee per contract to add one.`);
   // The broker's own P/L is the source of truth; tick math is only a cross-check
   const gross = brokerPnl;
   if (Math.abs(calc.grossPnl - brokerPnl) > Math.max(1, Math.abs(brokerPnl) * 0.02)) warnings.push(`Broker P/L ${brokerPnl} differs from tick math ${calc.grossPnl}; broker figure used`);
@@ -258,16 +261,46 @@ export function stripImportMeta(t: ImportedFuturesTrade): Omit<FuturesTrade, 'id
   return rest;
 }
 
+/* ───────────────────────── Fee plans ───────────────────────── */
+
+export type FeePlan = 'none' | 'tradeify';
+/** All-in cost per contract, round trip (commission + exchange + NFA + clearing). Only rates the user has confirmed are listed. */
+export const FEE_PLANS: Record<FeePlan, { label: string; perContract: Record<string, number> }> = {
+  none: { label: 'No fees', perContract: {} },
+  tradeify: { label: 'Tradeify', perContract: { MNQ: 1.82, MGC: 2.12 } },
+};
+/** Fee per contract under a plan; null when the plan has no rate for that contract. */
+export function planFee(plan: FeePlan | null | undefined, symbol: string): number | null {
+  if (!plan) return null;
+  if (plan === 'none') return 0;
+  return FEE_PLANS[plan].perContract[symbol] ?? null;
+}
+/** Recognise the prop firm from the broker file's account number (Tradeify accounts start with TDFY). */
+export function detectFeePlan(csvText: string): FeePlan | null {
+  const rows = parseCsv(csvText); if (rows.length < 2) return null;
+  const col = rows[0].findIndex(h => h.trim().toLowerCase() === 'account'); if (col < 0) return null;
+  return rows.slice(1).some(r => /^TDFY/i.test((r[col] || '').trim())) ? 'tradeify' : null;
+}
+
+export interface FeeFix { id: string; from: number; to: number; patch: Pick<FuturesTrade, 'fees' | 'pnl' | 'isPositive'> }
 /**
- * Imported trades saved before fees became opt-in had an assumed commission subtracted from the broker's P/L.
- * Returns the correction for each such trade so its profit matches the broker again.
+ * Imported trades whose fee was set automatically (none, an old estimate, or another plan) and does not match the chosen plan.
+ * Fees typed in by hand are left alone.
  */
-export function findAssumedFeeTrades(trades: FuturesTrade[]): { id: string; fees: number; patch: Pick<FuturesTrade, 'fees' | 'pnl' | 'isPositive'> }[] {
+export function findFeeFixes(trades: FuturesTrade[], plan: FeePlan): FeeFix[] {
+  const same = (a: number, b: number) => Math.abs(a - b) < 0.011;
   return trades.flatMap(t => {
-    const spec = getContractSpec(t.symbol); const fees = Number(t.fees) || 0;
-    if (!spec || fees <= 0 || !(t.tags || []).includes('IMPORTED')) return [];
-    if (Math.abs(fees - spec.defaultFees * t.contracts) > 0.011 || Math.abs(t.grossPnl - fees - t.pnl) > 0.011) return [];
-    const pnl = Number(Number(t.grossPnl).toFixed(2));
-    return [{ id: t.id, fees, patch: { fees: 0, pnl, isPositive: pnl >= 0 } }];
+    if (!(t.tags || []).includes('IMPORTED')) return [];
+    const fees = Number(t.fees) || 0, gross = Number(t.grossPnl) || 0;
+    const target = planFee(plan, t.symbol); if (target == null) return [];
+    const to = Number((target * t.contracts).toFixed(2));
+    if (same(fees, to) || !same(gross - fees, t.pnl)) return [];
+    const spec = getContractSpec(t.symbol);
+    const automatic = [0, spec ? spec.defaultFees * t.contracts : NaN, ...(Object.keys(FEE_PLANS) as FeePlan[]).map(k => (planFee(k, t.symbol) ?? NaN) * t.contracts)];
+    if (!automatic.some(a => same(fees, a))) return [];
+    const pnl = Number((gross - to).toFixed(2));
+    return [{ id: t.id, from: fees, to, patch: { fees: to, pnl, isPositive: pnl >= 0 } }];
   });
 }
+/** True when some imported trades still carry the pre-plan estimated commission. */
+export const hasLegacyFees = (trades: FuturesTrade[]) => trades.some(t => { const spec = getContractSpec(t.symbol); const f = Number(t.fees) || 0; return !!spec && f > 0 && (t.tags || []).includes('IMPORTED') && Math.abs(f - spec.defaultFees * t.contracts) < 0.011; });
