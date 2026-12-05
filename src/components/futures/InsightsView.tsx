@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useId } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { ResponsiveContainer, RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis } from "recharts";
@@ -6,7 +6,7 @@ import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, addMont
 import type { FuturesTrade, FuturesDailyJournal } from "../../types/database";
 import { calculateFuturesIntelligence, groupIntelligence } from "../../lib/futuresMath";
 import { analyzeBehavior, tradesByDay, type Bucket } from "../../lib/futuresInsights";
-import { EASE, money, tone, signed, fmtDuration, Rise, CountUp, Seg } from "./ui";
+import { EASE, money, tone, signed, fmtDuration, Rise, CountUp, Seg, grad, glow } from "./ui";
 import { EquityChart } from "./EquityChart";
 
 type Range = "7D" | "30D" | "90D" | "ALL";
@@ -47,7 +47,7 @@ function Cols({ data, height = 170, labels = true, values = false, fmt = short }
             const h = Math.max(d.value === 0 ? 1 : 3, (Math.abs(d.value) / span) * plot); const up = d.value >= 0;
             return (
               <div key={i} className="relative flex-1 min-w-0 h-full" onMouseEnter={() => setHover(i)}>
-                <motion.span className="absolute left-0 right-0 mx-auto" style={{ maxWidth: 46, background: d.color || (up ? UP : DOWN), borderRadius: 4, opacity: hover == null || hover === i ? 0.9 : 0.35, ...(up ? { bottom: height - zero } : { top: zero }), transition: 'opacity .15s' }}
+                <motion.span className="absolute left-0 right-0 mx-auto" style={{ maxWidth: 46, background: grad(d.color || (up ? UP : DOWN), up ? 'top' : 'bottom'), borderRadius: up ? '6px 6px 2px 2px' : '2px 2px 6px 6px', boxShadow: hover === i ? glow(d.color || (up ? UP : DOWN), 18) : 'none', opacity: hover == null || hover === i ? 1 : 0.35, ...(up ? { bottom: height - zero } : { top: zero }), transition: 'opacity .15s' }}
                   initial={{ height: 0 }} animate={{ height: h }} transition={{ duration: 0.55, delay: Math.min(i, 30) * 0.015, ease: EASE }} />
                 {values && <span className={`absolute left-0 right-0 text-center text-[10px] ink-tnum ${tone(d.value)}`} style={up ? { bottom: height - zero + h + 2 } : { top: zero + h + 2 }}>{fmt(d.value)}</span>}
                 {hover === i && !values && (
@@ -73,7 +73,7 @@ function HBars({ data, fmt = (v: number) => money(v, 0), labelW = 120 }: { data:
       {data.map((d, i) => (
         <div key={d.label + i} className="grid items-center gap-3" style={{ gridTemplateColumns: `${labelW}px 1fr 70px` }} title={d.sub}>
           <span className="text-[12.5px] truncate" style={{ fontWeight: 500 }}>{d.label}{d.tag && <span className="ink-t4 ml-1.5" style={{ fontWeight: 400, fontSize: 10.5 }}>{d.tag}</span>}</span>
-          <span className="ink-track" style={{ height: 8 }}><motion.span className="block h-full rounded-full" style={{ background: d.color || (d.value >= 0 ? UP : DOWN) }} initial={{ width: 0 }} animate={{ width: `${Math.max(2, (Math.abs(d.value) / mx) * 100)}%` }} transition={{ duration: 0.6, delay: i * 0.04, ease: EASE }} /></span>
+          <span className="ink-track" style={{ height: 8 }}><motion.span className="block h-full rounded-full" style={{ background: grad(d.color || (d.value >= 0 ? UP : DOWN), 'right'), boxShadow: glow(d.color || (d.value >= 0 ? UP : DOWN), 10) }} initial={{ width: 0 }} animate={{ width: `${Math.max(2, (Math.abs(d.value) / mx) * 100)}%` }} transition={{ duration: 0.6, delay: i * 0.04, ease: EASE }} /></span>
           <span className={`text-right text-[12.5px] ink-num ${d.color ? '' : tone(d.value)}`}>{fmt(d.value)}</span>
         </div>
       ))}
@@ -84,12 +84,14 @@ function HBars({ data, fmt = (v: number) => money(v, 0), labelW = 120 }: { data:
 function Donut({ parts, center, sub, size = 132 }: { parts: { value: number; color: string }[]; center: React.ReactNode; sub: string; size?: number }) {
   const r = 40, c = 2 * Math.PI * r; const total = parts.reduce((s, p) => s + p.value, 0) || 1;
   let acc = 0;
+  const gid = `dn${useId().replace(/:/g, '')}`;
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
+        <defs>{parts.map((p, i) => <linearGradient key={i} id={`${gid}-${i}`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" style={{ stopColor: p.color, stopOpacity: 1 }} /><stop offset="1" style={{ stopColor: p.color, stopOpacity: 0.35 }} /></linearGradient>)}</defs>
         <circle cx="50" cy="50" r={r} fill="none" stroke="var(--i-chip)" strokeWidth="9" />
         {parts.map((p, i) => { const len = (p.value / total) * c; const off = acc; acc += len; const gap = parts.filter(x => x.value > 0).length > 1 ? 2 : 0;
-          return p.value > 0 && <motion.circle key={i} cx="50" cy="50" r={r} fill="none" stroke={p.color} strokeWidth="9" strokeDashoffset={-off} initial={{ strokeDasharray: `0 ${c}` }} animate={{ strokeDasharray: `${Math.max(0, len - gap)} ${c}` }} transition={{ duration: 0.8, delay: 0.15 + i * 0.1, ease: EASE }} />; })}
+          return p.value > 0 && <motion.circle key={i} cx="50" cy="50" r={r} fill="none" stroke={`url(#${gid}-${i})`} strokeWidth="9" strokeLinecap="round" strokeDashoffset={-off} initial={{ strokeDasharray: `0 ${c}` }} animate={{ strokeDasharray: `${Math.max(0, len - gap)} ${c}` }} transition={{ duration: 0.8, delay: 0.15 + i * 0.1, ease: EASE }} />; })}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center"><span className="text-[24px] ink-num leading-none">{center}</span><span className="ink-label mt-1" style={{ fontSize: 8.5 }}>{sub}</span></div>
     </div>
@@ -192,7 +194,7 @@ export function InsightsView({ trades, allTrades, journals, range, setRange, onD
               const pct = v ? Math.round(16 + (Math.abs(v.pnl) / maxAbs) * 50) : 0;
               return (
                 <button key={dayKey(d)} onClick={() => onDay(d)} title={v ? `${money(v.pnl)} · ${v.n} trades` : format(d, 'MMM d')} className="aspect-square rounded-lg cursor-pointer transition-transform hover:scale-[1.06] flex flex-col items-center justify-center leading-none"
-                  style={{ opacity: inMonth ? 1 : 0.25, color: v ? 'var(--i-tx)' : 'var(--i-tx-3)', background: v ? `color-mix(in srgb, var(${v.pnl >= 0 ? '--i-up' : '--i-down'}) ${pct}%, transparent)` : 'var(--i-raised)', border: `1px solid ${isSameDay(d, new Date()) ? 'var(--i-line-2)' : 'transparent'}` }}>
+                  style={{ opacity: inMonth ? 1 : 0.25, color: v ? 'var(--i-tx)' : 'var(--i-tx-3)', background: v ? `linear-gradient(155deg, color-mix(in srgb, var(${v.pnl >= 0 ? '--i-up' : '--i-down'}) ${Math.round(pct * 1.35)}%, transparent), color-mix(in srgb, var(${v.pnl >= 0 ? '--i-up' : '--i-down'}) ${Math.round(pct * 0.4)}%, transparent))` : 'var(--i-raised)', border: `1px solid ${isSameDay(d, new Date()) ? 'var(--i-line-2)' : 'transparent'}` }}>
                   <span className="text-[11px] ink-tnum">{format(d, 'd')}</span>
                   {v && <span className="text-[8.5px] ink-tnum mt-0.5 hidden sm:block" style={{ opacity: 0.8 }}>{short(v.pnl)}</span>}
                 </button>
@@ -211,10 +213,11 @@ export function InsightsView({ trades, allTrades, journals, range, setRange, onD
           <div className="relative h-[224px] -mx-2">
             <ResponsiveContainer width="100%" height="100%">
               <RadarChart data={radar} outerRadius="72%">
+                <defs><radialGradient id="scoreFill" cx="50%" cy="50%" r="60%"><stop offset="0%" style={{ stopColor: scoreColor, stopOpacity: 0.05 }} /><stop offset="100%" style={{ stopColor: scoreColor, stopOpacity: 0.6 }} /></radialGradient></defs>
                 <PolarGrid stroke="var(--i-line-2)" />
                 <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
                 <PolarAngleAxis dataKey="k" tick={{ fill: 'var(--i-tx-3)', fontSize: 11 }} />
-                <Radar dataKey="v" stroke={scoreColor} strokeWidth={1.75} fill={scoreColor} fillOpacity={0.18} animationDuration={800} />
+                <Radar dataKey="v" stroke={scoreColor} strokeWidth={1.75} fill="url(#scoreFill)" fillOpacity={1} animationDuration={800} />
               </RadarChart>
             </ResponsiveContainer>
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none"><span className="text-[30px] ink-num"><CountUp value={beh.score} format={v => String(Math.round(v))} /></span></div>

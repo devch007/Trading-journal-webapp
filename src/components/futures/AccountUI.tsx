@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { X, ChevronDown, Plus, Pencil, Check, Wallet } from "lucide-react";
 import { accountRisk, hasLimits, type FuturesAccount, type AccountKind, type DrawdownMode, type RiskStatus } from "../../lib/futuresAccounts";
 import type { AccountInput } from "../../hooks/useFuturesAccounts";
-import { EASE, money, tone, Seg, Field, CountUp } from "./ui";
+import { EASE, money, tone, Seg, Field, CountUp, grad, glow } from "./ui";
 
 type T = { accountId?: string | null; date: string; pnl: number };
 
@@ -83,7 +83,7 @@ function Meter({ label, frac, color, main, sub, i }: { label: string; frac: numb
     <div className="min-w-0">
       <div className="flex items-baseline justify-between gap-3"><span className="ink-label">{label}</span><span className="text-[11px] ink-t3 ink-tnum truncate">{sub}</span></div>
       <div className="text-[19px] ink-num mt-1.5">{main}</div>
-      <div className="ink-track mt-2.5"><motion.div className="h-full rounded-full" style={{ background: color }} initial={{ width: 0 }} animate={{ width: `${Math.max(0, Math.min(1, frac)) * 100}%` }} transition={{ duration: 0.7, delay: 0.1 + i * 0.08, ease: EASE }} /></div>
+      <div className="ink-track mt-2.5"><motion.div className="h-full rounded-full" style={{ background: grad(color, "right"), boxShadow: glow(color, 10) }} initial={{ width: 0 }} animate={{ width: `${Math.max(0, Math.min(1, frac)) * 100}%` }} transition={{ duration: 0.7, delay: 0.1 + i * 0.08, ease: EASE }} /></div>
     </div>
   );
 }

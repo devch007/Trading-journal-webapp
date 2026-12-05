@@ -65,3 +65,9 @@ export function Field({ label, hint, children, className }: { label: string; hin
 export function SideChip({ direction }: { direction: 'LONG' | 'SHORT' | string }) {
   return <span className={`ink-chip ${direction === 'LONG' ? 'ink-chip-up' : 'ink-chip-down'}`}>{direction === 'LONG' ? 'Long' : 'Short'}</span>;
 }
+
+/** Gradient fill for chart marks: a bright tip at the value end that fades toward the baseline */
+export const grad = (color: string, to: 'top' | 'bottom' | 'left' | 'right' = 'top') =>
+  `linear-gradient(to ${to}, color-mix(in srgb, ${color} 14%, transparent), color-mix(in srgb, ${color} 62%, transparent) 55%, ${color})`;
+/** Soft glow under a chart mark */
+export const glow = (color: string, px = 14) => `0 0 ${px}px color-mix(in srgb, ${color} 32%, transparent)`;

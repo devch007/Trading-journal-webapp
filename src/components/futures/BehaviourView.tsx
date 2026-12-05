@@ -4,7 +4,7 @@ import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from "rec
 import { format } from "date-fns";
 import type { FuturesTrade } from "../../types/database";
 import { behaviourReport, type DotRow, type DayOutcome } from "../../lib/futuresInsights";
-import { EASE, money, tone, signed, Rise, Seg } from "./ui";
+import { EASE, money, tone, signed, Rise, Seg, grad, glow } from "./ui";
 
 export const fmtAvg = (v: number, useR: boolean) => (useR ? signed(v, 'R') : money(v, 0));
 
@@ -64,7 +64,7 @@ function DotRows({ rows, useR, legend = true }: { rows: DotRow[]; useR: boolean;
             <div className="hidden sm:block relative h-3">
               <span className="absolute left-1/2 top-0 bottom-0 w-px" style={{ background: 'var(--i-line-2)' }} />
               <span className="absolute left-0 right-0 top-1/2 h-px" style={{ background: 'var(--i-line)' }} />
-              {!empty && <motion.span className="absolute top-[2px] bottom-[2px] rounded-[2px]" style={{ background: r.avg >= 0 ? 'var(--i-up)' : 'var(--i-down)', [r.avg >= 0 ? 'left' : 'right']: '50%' } as any} initial={{ width: 0 }} animate={{ width: `${(Math.abs(r.avg) / mx) * 50}%` }} transition={{ duration: 0.55, delay: 0.2, ease: EASE }} />}
+              {!empty && <motion.span className="absolute top-[2px] bottom-[2px] rounded-[2px]" style={{ background: grad(r.avg >= 0 ? 'var(--i-up)' : 'var(--i-down)', r.avg >= 0 ? 'right' : 'left'), boxShadow: glow(r.avg >= 0 ? 'var(--i-up)' : 'var(--i-down)', 10), [r.avg >= 0 ? 'left' : 'right']: '50%' } as any} initial={{ width: 0 }} animate={{ width: `${(Math.abs(r.avg) / mx) * 50}%` }} transition={{ duration: 0.55, delay: 0.2, ease: EASE }} />}
             </div>
             <div className="text-right">
               <div className={`text-[13px] ink-num ${empty ? 'ink-t4' : tone(r.avg)}`}>{empty ? '—' : fmtAvg(r.avg, useR)}</div>
@@ -149,10 +149,10 @@ export function BehaviourView({ trades, right }: { trades: FuturesTrade[]; right
             <span className="absolute left-1 top-0 ink-label z-10">Your high</span>
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={dd.series} margin={{ top: 18, right: 4, bottom: 0, left: 4 }}>
-                <defs><linearGradient id="ddFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" style={{ stopColor: 'var(--i-tx)', stopOpacity: 0.32 }} /><stop offset="100%" style={{ stopColor: 'var(--i-tx)', stopOpacity: 0.04 }} /></linearGradient></defs>
+                <defs><linearGradient id="ddFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" style={{ stopColor: 'var(--i-down)', stopOpacity: 0.03 }} /><stop offset="100%" style={{ stopColor: 'var(--i-down)', stopOpacity: 0.5 }} /></linearGradient></defs>
                 <XAxis dataKey="label" hide /><YAxis hide domain={[(min: number) => Math.min(min * 1.6, -1), 0]} />
                 <Tooltip cursor={{ stroke: 'var(--i-line-2)' }} content={<DdTip />} />
-                <Area type="linear" dataKey="dd" baseValue={0} stroke="var(--i-tx)" strokeWidth={1.25} fill="url(#ddFill)" animationDuration={900} />
+                <Area type="monotone" dataKey="dd" baseValue={0} stroke="var(--i-down)" strokeWidth={1.5} fill="url(#ddFill)" animationDuration={900} />
               </AreaChart>
             </ResponsiveContainer>
           </div>

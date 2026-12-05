@@ -1,6 +1,7 @@
 import React, { useId, useMemo, useState } from "react";
-import { motion } from "motion/react";
-import { Search, ArrowUpRight, ArrowDownLeft } from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
+import { Search, ArrowUpRight, ArrowDownLeft, Plus } from "lucide-react";
+import { TagDetail, TagTradesModal, type TagRef, type OnTag } from "./TagPanels";
 import type { FuturesTrade } from "../../types/database";
 import { tagReport, type TagKind, type TagStat } from "../../lib/futuresInsights";
 import { EASE, money, tone, Rise, Seg } from "./ui";
@@ -25,13 +26,23 @@ function Spark({ data }: { data: number[] }) {
   );
 }
 
-export function TagsView({ trades, right }: { trades: FuturesTrade[]; right?: React.ReactNode }) {
+export function TagsView({ trades, right, onOpen, onTag }: { trades: FuturesTrade[]; right?: React.ReactNode; onOpen: (t: FuturesTrade) => void; onTag: OnTag }) {
   const { useR, tags } = useMemo(() => tagReport(trades), [trades]);
   const [side, setSide] = useState<Filter>('All');
   const [filter, setFilter] = useState<Filter>('All');
   const [sort, setSort] = useState<Sort>('net');
   const [q, setQ] = useState('');
   const [hover, setHover] = useState<string | null>(null);
+  const [open, setOpen] = useState<TagRef | null>(null);
+  const [adding, setAdding] = useState<{ preset: TagRef | null } | null>(null);
+  const show = (t: TagStat) => setOpen({ kind: t.kind, name: t.name });
+  const addBtn = <button className="ink-btn" onClick={() => setAdding({ preset: null })}><Plus className="w-3.5 h-3.5" /> Add tags</button>;
+  const panels = (
+    <AnimatePresence>
+      {open && !adding && <TagDetail key="detail" tag={open} trades={trades} onClose={() => setOpen(null)} onOpen={onOpen} onTag={onTag} onAddTrades={() => setAdding({ preset: open })} />}
+      {adding && <TagTradesModal key="add" trades={trades} preset={adding.preset} onClose={() => setAdding(null)} onTag={onTag} />}
+    </AnimatePresence>
+  );
 
   const best = tags.filter(t => t.n >= 2 && t.avg > 0).sort((a, b) => b.avg - a.avg)[0];
   const worst = tags.filter(t => t.n >= 2 && t.avg < 0).sort((a, b) => a.avg - b.avg)[0];
@@ -67,8 +78,10 @@ export function TagsView({ trades, right }: { trades: FuturesTrade[]; right?: Re
         <Rise><h2 className="text-[30px] sm:text-[40px] leading-none"><span className="ink-grad">What your tags</span><br /><span className="ink-t3">are worth.</span></h2></Rise>
         <Rise i={1} className="ink-card py-14 px-6 text-center">
           <h3 className="text-[17px]">Nothing tagged yet</h3>
-          <p className="text-[13px] ink-t3 mt-1.5 max-w-md mx-auto">Open any trade and add how you felt, any mistakes, or your own tags. This page then shows which ones make you money and which ones cost you.</p>
+          <p className="text-[13px] ink-t3 mt-1.5 max-w-md mx-auto">Tag your trades with a setup, a mistake or how you felt. This page then shows which ones make you money and which ones cost you.</p>
+          <div className="mt-5 inline-flex">{addBtn}</div>
         </Rise>
+        {panels}
       </div>
     );
   }
@@ -77,7 +90,7 @@ export function TagsView({ trades, right }: { trades: FuturesTrade[]; right?: Re
     <div className="space-y-5">
       <Rise className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <h2 className="text-[30px] sm:text-[40px] leading-none"><span className="ink-grad">What your tags</span><br /><span className="ink-t3">are worth.</span></h2>
-        {right}
+        <div className="flex items-center gap-2 flex-wrap">{right}{addBtn}</div>
       </Rise>
 
       <div className="grid grid-cols-1 xl:grid-cols-[2fr_1fr] gap-5">
@@ -88,7 +101,7 @@ export function TagsView({ trades, right }: { trades: FuturesTrade[]; right?: Re
             <span className="absolute left-0 right-0 top-1/2 h-px" style={{ background: 'linear-gradient(to right, color-mix(in srgb, var(--i-down) 55%, transparent), var(--i-line-2) 50%, color-mix(in srgb, var(--i-up) 55%, transparent))' }} />
             <span className="absolute top-0 bottom-0 left-1/2 w-px" style={{ background: 'linear-gradient(to top, color-mix(in srgb, var(--i-down) 55%, transparent), var(--i-line-2) 50%, color-mix(in srgb, var(--i-up) 55%, transparent))' }} />
             <span className="absolute right-0 -top-4 text-[11px] ink-t3 inline-flex items-center gap-1">Keep doing <ArrowUpRight className="w-3 h-3" /></span>
-            <span className="absolute left-0 -bottom-8 text-[11px] ink-t3 inline-flex items-center gap-1"><ArrowDownLeft className="w-3 h-3" /> Stop doing{hiddenLabels > 0 && <span className="ink-t4 ml-2">· hover a bubble for its name</span>}</span>
+            <span className="absolute left-0 -bottom-8 text-[11px] ink-t3 inline-flex items-center gap-1"><ArrowDownLeft className="w-3 h-3" /> Stop doing{hiddenLabels > 0 && <span className="ink-t4 ml-2">· hover for a name, click for its trades</span>}</span>
             {yTicks.map(v => <span key={v} className="absolute -left-9 w-8 text-right ink-label -translate-y-1/2" style={{ top: `${50 - (v / yMax) * 44}%`, fontSize: 9 }}>{useR ? `${v > 0 ? '+' : ''}${v.toFixed(1)}R` : `${v < 0 ? '-' : v > 0 ? '+' : ''}$${Math.abs(v)}`}</span>)}
             {[0, 25, 50, 75, 100].map(v => <span key={v} className="absolute -bottom-5 ink-label -translate-x-1/2" style={{ left: `${5 + v * 0.9}%`, fontSize: 9 }}>{v}%{v === 50 ? ' win' : ''}</span>)}
             {placed.map(({ t, x, y, d, showLabel }, i) => {
@@ -96,8 +109,8 @@ export function TagsView({ trades, right }: { trades: FuturesTrade[]; right?: Re
               const leftLabel = x > 60; const dim = hover && hover !== t.id;
               return (
                 <motion.div key={t.id} className="absolute" style={{ left: `${x}%`, bottom: `${y}%`, zIndex: hover === t.id ? 5 : 1 }} initial={{ opacity: 0, scale: 0.5 }} animate={{ opacity: dim ? 0.25 : 1, scale: 1 }} transition={{ duration: 0.45, delay: hover ? 0 : 0.15 + i * 0.04, ease: EASE }}
-                  onMouseEnter={() => setHover(t.id)} onMouseLeave={() => setHover(null)}>
-                  <span className="absolute rounded-full cursor-default" style={{ width: d, height: d, left: -d / 2, top: -d / 2, background: `radial-gradient(circle at 32% 26%, color-mix(in srgb, ${c} 55%, #fff) 0%, ${c} 38%, color-mix(in srgb, ${c} 30%, transparent) 100%)`, boxShadow: `0 0 ${Math.round(d * 0.7)}px color-mix(in srgb, ${c} ${hover === t.id ? 55 : 30}%, transparent), inset 0 0 0 1px color-mix(in srgb, ${c} 70%, transparent)`, transition: 'box-shadow .25s' }} />
+                  onMouseEnter={() => setHover(t.id)} onMouseLeave={() => setHover(null)} onClick={() => show(t)}>
+                  <span className="absolute rounded-full cursor-pointer" style={{ width: d, height: d, left: -d / 2, top: -d / 2, background: `radial-gradient(circle at 32% 26%, color-mix(in srgb, ${c} 55%, #fff) 0%, ${c} 38%, color-mix(in srgb, ${c} 30%, transparent) 100%)`, boxShadow: `0 0 ${Math.round(d * 0.7)}px color-mix(in srgb, ${c} ${hover === t.id ? 55 : 30}%, transparent), inset 0 0 0 1px color-mix(in srgb, ${c} 70%, transparent)`, transition: 'box-shadow .25s' }} />
                   {(showLabel || hover === t.id) && (
                     <span className="absolute whitespace-nowrap -translate-y-1/2 pointer-events-none rounded-md" style={{ ...(leftLabel ? { right: d / 2 + 8, textAlign: 'right' } : { left: d / 2 + 8 }), ...(hover === t.id && !showLabel ? { background: 'var(--i-overlay)', padding: '3px 7px', border: '1px solid var(--i-line-2)' } : {}) }}>
                       <span className="block text-[12px]" style={{ fontWeight: 600 }}>{t.name}</span>
@@ -115,7 +128,7 @@ export function TagsView({ trades, right }: { trades: FuturesTrade[]; right?: Re
           <div className="max-h-[400px] overflow-y-auto ink-scroll -mr-2 pr-2">
             {sideList.length === 0 && <p className="text-[13px] ink-t3 py-6 text-center">None yet.</p>}
             {sideList.map(t => (
-              <div key={t.id} onMouseEnter={() => setHover(t.id)} onMouseLeave={() => setHover(null)} className="grid grid-cols-[1fr_32px_44px_58px_72px] gap-2 py-3 border-t items-center text-[12.5px] ink-tnum transition-opacity" style={{ borderColor: 'var(--i-line)', opacity: hover && hover !== t.id ? 0.45 : 1 }}>
+              <div key={t.id} role="button" tabIndex={0} onClick={() => show(t)} onKeyDown={e => { if (e.key === 'Enter') show(t); }} onMouseEnter={() => setHover(t.id)} onMouseLeave={() => setHover(null)} className="grid grid-cols-[1fr_32px_44px_58px_72px] gap-2 py-3 border-t items-center text-[12.5px] ink-tnum transition-opacity cursor-pointer ink-row" style={{ borderColor: 'var(--i-line)', opacity: hover && hover !== t.id ? 0.45 : 1 }}>
                 <span className="truncate" style={{ fontWeight: 600 }}>{t.name}</span>
                 <span className="text-right ink-t2">{t.n}</span><span className="text-right ink-t2">{t.winRate}%</span>
                 <span className={`text-right ${tone(t.avg)}`}>{fmtAvg(t.avg, useR)}</span><span className={`text-right ink-num ${tone(t.net)}`}>{money(t.net, 0)}</span>
@@ -139,7 +152,7 @@ export function TagsView({ trades, right }: { trades: FuturesTrade[]; right?: Re
         <div className="hidden md:grid grid-cols-[1fr_70px_90px_80px_120px_120px] gap-4 px-6 py-3 ink-label border-b" style={{ borderColor: 'var(--i-line)' }}><span /><span className="text-right">Win</span><span className="text-right">{useR ? 'R / trade' : '$ / trade'}</span><span className="text-right">Avg RR</span><span className="text-right">Net</span><span className="text-right">Trend</span></div>
         {list.length === 0 && <p className="text-[13px] ink-t3 py-10 text-center">No tags match.</p>}
         {list.map(t => (
-          <motion.div layout="position" key={t.id} transition={{ duration: 0.35, ease: EASE }} className="grid grid-cols-[1fr_auto] md:grid-cols-[1fr_70px_90px_80px_120px_120px] gap-x-4 gap-y-1 px-4 sm:px-6 py-4 border-b last:border-b-0 items-center" style={{ borderColor: 'var(--i-line)' }}>
+          <motion.div layout="position" key={t.id} role="button" tabIndex={0} onClick={() => show(t)} onKeyDown={e => { if (e.key === 'Enter') show(t); }} transition={{ duration: 0.35, ease: EASE }} className="ink-row cursor-pointer grid grid-cols-[1fr_auto] md:grid-cols-[1fr_70px_90px_80px_120px_120px] gap-x-4 gap-y-1 px-4 sm:px-6 py-4 border-b last:border-b-0 items-center" style={{ borderColor: 'var(--i-line)' }}>
             <div className="flex items-center gap-2.5 min-w-0"><span className="text-[14px] truncate" style={{ fontWeight: 600 }}>{t.name}</span><span className="ink-chip" style={{ borderRadius: 99 }}>{t.kind}</span><span className="text-[11px] ink-t3 ink-mono">n={t.n}</span></div>
             <span className="hidden md:block text-right text-[13px] ink-tnum">{t.winRate}%</span>
             <span className={`hidden md:block text-right text-[13px] ink-tnum ${tone(t.avg)}`}>{fmtAvg(t.avg, useR)}</span>
@@ -150,6 +163,7 @@ export function TagsView({ trades, right }: { trades: FuturesTrade[]; right?: Re
           </motion.div>
         ))}
       </Rise>
+      {panels}
     </div>
   );
 }

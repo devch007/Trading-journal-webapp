@@ -99,6 +99,15 @@ export function Futures() {
     try { for (const f of findFeeFixes(allTrades, plan)) await updateTrades([f.id], f.patch); } catch { setFixFailed(true); } finally { setFixing(false); }
   };
 
+  /** Add or remove one tag / mistake / feeling on a set of trades */
+  const tagTrades = async (ids: string[], field: 'tags' | 'mistakes' | 'emotions', value: string, add: boolean) => {
+    for (const t of allTrades.filter(x => ids.includes(x.id))) {
+      const cur = ((t[field] as string[] | undefined) || []);
+      if (add === cur.includes(value)) continue;
+      await updateTrades([t.id], { [field]: add ? [...cur, value] : cur.filter(x => x !== value) });
+    }
+  };
+
   const goToDay = (d: Date) => { setSelectedDay(d); setView("journal"); };
   const tableMissing = error && error.toLowerCase().includes('futures_');
 
@@ -194,7 +203,7 @@ export function Futures() {
                 : <InsightsView trades={ranged} allTrades={trades} journals={dailyJournals} range={range} setRange={setRange} onDay={goToDay} />)}
               {(view === "behaviour" || view === "tags") && (trades.length === 0
                 ? <div className="ink-card"><Empty title={view === "tags" ? "Tags start with your first trades" : "Behaviour starts with your first trades"} body="Log or import trades and this page fills in from them." onNew={openNew} onImport={() => setIsImportOpen(true)} /></div>
-                : view === "behaviour" ? <BehaviourView trades={ranged} right={<Seg value={range} onChange={v => setRange(v)} options={RANGES} />} /> : <TagsView trades={ranged} right={<Seg value={range} onChange={v => setRange(v)} options={RANGES} />} />)}
+                : view === "behaviour" ? <BehaviourView trades={ranged} right={<Seg value={range} onChange={v => setRange(v)} options={RANGES} />} /> : <TagsView trades={ranged} onOpen={setDrawerTrade} onTag={tagTrades} right={<Seg value={range} onChange={v => setRange(v)} options={RANGES} />} />)}
             </motion.div>
           </AnimatePresence>
         </main>
