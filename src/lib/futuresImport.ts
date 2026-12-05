@@ -1,0 +1,258 @@
+/**
+ * Futures import: parses broker CSV exports (Tradovate "Position History" and generic
+ * fill-pair CSVs) and AI-vision screenshot results into FuturesTrade rows.
+ */
+import { getContractSpec } from '../constants/futuresContracts';
+import { calculateFuturesPnl, resolveTickSpec } from './futuresMath';
+import { detectFuturesSession } from '../constants/futuresContracts';
+import type { FuturesTrade } from '../types/database';
+import type { ExtractedTrade } from './aiVision';
+
+export type ImportedFuturesTrade = Omit<FuturesTrade, 'id' | 'createdAt' | 'userId'> & {
+  /** stable key for de-duplication: broker pair ids or a content hash */
+  importKey: string;
+  /** broker-supplied P/L when available (before fees) */
+  brokerPnl?: number;
+  source: 'csv' | 'vision';
+  warnings?: string[];
+};
+
+/* ───────────── CSV primitives ───────────── */
+
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = []; let cell = ''; let inQuotes = false;
+  const src = text.replace(/^﻿/, '');
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (inQuotes) {
+      if (ch === '"') { if (src[i + 1] === '"') { cell += '"'; i++; } else inQuotes = false; }
+      else cell += ch;
+    } else if (ch === '"') inQuotes = true;
+    else if (ch === ',') { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && src[i + 1] === '\n') i++;
+      row.push(cell); rows.push(row); row = []; cell = '';
+    } else cell += ch;
+  }
+  if (cell.length || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(c => c.trim() !== ''));
+}
+
+function toRecords(rows: string[][]): Record<string, string>[] {
+  if (rows.length < 2) return [];
+  const headers = rows[0].map(h => h.trim());
+  return rows.slice(1).map(r => Object.fromEntries(headers.map((h, i) => [h, (r[i] ?? '').trim()])));
+}
+
+const num = (v: string | undefined) => { const n = parseFloat((v || '').replace(/[$,\s]/g, '')); return isNaN(n) ? NaN : n; };
+
+/** "12/04/2026 19:39:24" (MM/DD/YYYY, Tradovate local time) or ISO */
+export function parseBrokerTimestamp(s: string): Date | null {
+  if (!s) return null;
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (m) return new Date(+m[3], +m[1] - 1, +m[2], +m[4], +m[5], +(m[6] || 0));
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+/** "MNQZ6" → { root: "MNQ", month: "Z26" }  "MGCG7" → MGC / G27 */
+export function splitContractCode(code: string, productHint?: string): { root: string; month: string | null } {
+  const c = (code || '').toUpperCase().trim();
+  if (productHint && c.startsWith(productHint.toUpperCase())) {
+    const rest = c.slice(productHint.length);
+    const m = rest.match(/^([FGHJKMNQUVXZ])(\d{1,2})$/);
+    return { root: productHint.toUpperCase(), month: m ? `${m[1]}${m[2].length === 1 ? '2' + m[2] : m[2]}` : (rest || null) };
+  }
+  const m = c.match(/^([A-Z0-9]+?)([FGHJKMNQUVXZ])(\d{1,2})$/);
+  if (m && getContractSpec(m[1])) return { root: m[1], month: `${m[2]}${m[3].length === 1 ? '2' + m[3] : m[3]}` };
+  if (m && m[1].length >= 2) return { root: m[1], month: `${m[2]}${m[3].length === 1 ? '2' + m[3] : m[3]}` };
+  return { root: c, month: null };
+}
+
+/* ───────────── Tradovate Position History ───────────── */
+
+export interface ParseOptions {
+  /** merge fills that were closed at the same timestamp in the same position & direction */
+  groupScaledFills?: boolean;
+  /** round-turn fees per contract; defaults to the contract spec */
+  feesPerContract?: number | null;
+}
+
+interface PairRow {
+  positionId: string; pairId: string; buyFillId: string; sellFillId: string;
+  symbolCode: string; product: string; qty: number; buyPrice: number; sellPrice: number;
+  pnl: number; tickSize: number; bought: Date; sold: Date;
+}
+
+function readTradovateRows(records: Record<string, string>[]): PairRow[] {
+  const out: PairRow[] = [];
+  for (const r of records) {
+    const qty = num(r['Paired Qty']); const bp = num(r['Buy Price']); const sp = num(r['Sell Price']);
+    const bought = parseBrokerTimestamp(r['Bought Timestamp']); const sold = parseBrokerTimestamp(r['Sold Timestamp']);
+    if (!qty || isNaN(bp) || isNaN(sp) || !bought || !sold) continue;
+    out.push({
+      positionId: r['Position ID'] || '', pairId: r['Pair ID'] || `${r['Buy Fill ID']}-${r['Sell Fill ID']}`,
+      buyFillId: r['Buy Fill ID'] || '', sellFillId: r['Sell Fill ID'] || '',
+      symbolCode: r['Contract'] || r['Product'] || '', product: r['Product'] || '',
+      qty, buyPrice: bp, sellPrice: sp, pnl: num(r['P/L']) || 0, tickSize: num(r['_tickSize']) || 0, bought, sold,
+    });
+  }
+  return out;
+}
+
+function buildTrade(group: PairRow[], opts: ParseOptions): ImportedFuturesTrade {
+  const first = group[0];
+  const { root, month } = splitContractCode(first.symbolCode, first.product);
+  const spec = getContractSpec(root);
+  const direction: 'LONG' | 'SHORT' = first.bought.getTime() <= first.sold.getTime() ? 'LONG' : 'SHORT';
+  const qty = group.reduce((s, g) => s + g.qty, 0);
+  const wavg = (pick: (g: PairRow) => number) => group.reduce((s, g) => s + pick(g) * g.qty, 0) / qty;
+  const entry = Number(wavg(g => direction === 'LONG' ? g.buyPrice : g.sellPrice).toFixed(6));
+  const exit = Number(wavg(g => direction === 'LONG' ? g.sellPrice : g.buyPrice).toFixed(6));
+  const entryTs = new Date(Math.min(...group.map(g => (direction === 'LONG' ? g.bought : g.sold).getTime())));
+  const exitTs = new Date(Math.max(...group.map(g => (direction === 'LONG' ? g.sold : g.bought).getTime())));
+  const tickSize = first.tickSize > 0 ? first.tickSize : resolveTickSpec(root).tickSize;
+  const tickValue = spec && spec.tickSize === tickSize ? spec.tickValue : resolveTickSpec(root, tickSize).tickValue;
+  const brokerPnl = Number(group.reduce((s, g) => s + g.pnl, 0).toFixed(2));
+  const feePer = opts.feesPerContract != null ? opts.feesPerContract : (spec?.defaultFees ?? 0);
+  const fees = Number((feePer * qty).toFixed(2));
+  const calc = calculateFuturesPnl({ symbol: root, direction, entry, exit, contracts: qty, fees, tickSize, tickValue });
+  const warnings: string[] = [];
+  if (!spec) warnings.push(`Unknown contract ${root}: tick value assumed $${tickValue}`);
+  // Prefer broker P/L when it disagrees with our tick math (e.g. unusual tick value)
+  const gross = Math.abs(calc.grossPnl - brokerPnl) > Math.max(1, Math.abs(brokerPnl) * 0.02) ? brokerPnl : calc.grossPnl;
+  if (gross !== calc.grossPnl) warnings.push(`Used broker P/L ${brokerPnl} (tick math gave ${calc.grossPnl})`);
+  const net = Number((gross - fees).toFixed(2));
+  const durationMinutes = Math.max(0, Math.round((exitTs.getTime() - entryTs.getTime()) / 60000));
+  return {
+    importKey: group.map(g => g.pairId).sort().join('|'),
+    brokerPnl, source: 'csv', warnings,
+    accountId: null, date: entryTs.toISOString(), exitDate: exitTs.toISOString(),
+    symbol: root, contractMonth: month, direction, contracts: qty, entry, exit,
+    stopLoss: null, takeProfit: null, tickSize, tickValue, ticks: calc.ticks, points: calc.points,
+    grossPnl: gross, fees, pnl: net, isPositive: net >= 0, riskDollars: null, rMultiple: null, mae: null, mfe: null,
+    durationMinutes, session: detectFuturesSession(entryTs), timeframe: null, setup: null, strategy: null,
+    marketCondition: null, bias: null, confidence: null, tags: ['IMPORTED'], mistakes: [], emotions: [], rating: null,
+    notes: null, lessons: null, proof: null,
+  };
+}
+
+export function parseTradovatePositionHistory(text: string, opts: ParseOptions = {}): ImportedFuturesTrade[] {
+  const records = toRecords(parseCsv(text));
+  const rows = readTradovateRows(records);
+  const group = opts.groupScaledFills !== false;
+  const buckets = new Map<string, PairRow[]>();
+  for (const r of rows) {
+    const dir = r.bought.getTime() <= r.sold.getTime() ? 'L' : 'S';
+    const exitTs = (dir === 'L' ? r.sold : r.bought).getTime();
+    const key = group ? `${r.positionId}|${r.symbolCode}|${dir}|${exitTs}` : r.pairId;
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key)!.push(r);
+  }
+  return Array.from(buckets.values()).map(g => buildTrade(g, opts)).sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+}
+
+/* ───────────── Generic CSV (symbol, side, qty, entry, exit, …) ───────────── */
+
+const H = (r: Record<string, string>, ...names: string[]) => { for (const n of names) { const k = Object.keys(r).find(k => k.toLowerCase().replace(/[^a-z]/g, '') === n); if (k && r[k] !== '') return r[k]; } return ''; };
+
+export function parseGenericFuturesCsv(text: string, opts: ParseOptions = {}): ImportedFuturesTrade[] {
+  const records = toRecords(parseCsv(text));
+  const out: ImportedFuturesTrade[] = [];
+  records.forEach((r, i) => {
+    const symRaw = H(r, 'symbol', 'contract', 'instrument', 'product', 'ticker');
+    const sideRaw = H(r, 'side', 'direction', 'type', 'action').toUpperCase();
+    const qty = num(H(r, 'qty', 'quantity', 'contracts', 'size', 'volume')) || 1;
+    const entry = num(H(r, 'entry', 'entryprice', 'open', 'openprice', 'buyprice'));
+    const exit = num(H(r, 'exit', 'exitprice', 'close', 'closeprice', 'sellprice'));
+    if (!symRaw || isNaN(entry) || isNaN(exit)) return;
+    const { root, month } = splitContractCode(symRaw);
+    const direction: 'LONG' | 'SHORT' = /SHORT|SELL|S$/.test(sideRaw) ? 'SHORT' : 'LONG';
+    const spec = getContractSpec(root);
+    const entryTs = parseBrokerTimestamp(H(r, 'entrytime', 'opentime', 'date', 'datetime', 'time', 'boughttimestamp')) || new Date();
+    const exitTs = parseBrokerTimestamp(H(r, 'exittime', 'closetime', 'soldtimestamp')) || entryTs;
+    const feePer = opts.feesPerContract != null ? opts.feesPerContract : (spec?.defaultFees ?? 0);
+    const feeCol = num(H(r, 'fees', 'commission', 'commissions'));
+    const fees = Number((!isNaN(feeCol) ? Math.abs(feeCol) : feePer * qty).toFixed(2));
+    const { tickSize, tickValue } = resolveTickSpec(root);
+    const calc = calculateFuturesPnl({ symbol: root, direction, entry, exit, contracts: qty, fees, tickSize, tickValue });
+    const pnlCol = num(H(r, 'pl', 'pnl', 'profit', 'netpl', 'netpnl', 'realizedpl'));
+    const brokerPnl = !isNaN(pnlCol) ? pnlCol : undefined;
+    const gross = brokerPnl != null && Math.abs(calc.grossPnl - brokerPnl) > Math.max(1, Math.abs(brokerPnl) * 0.02) ? brokerPnl : calc.grossPnl;
+    const net = Number((gross - fees).toFixed(2));
+    out.push({
+      importKey: `generic|${root}|${entryTs.toISOString()}|${entry}|${exit}|${qty}|${i}`,
+      brokerPnl, source: 'csv', warnings: spec ? [] : [`Unknown contract ${root}: tick value assumed $${tickValue}`],
+      accountId: null, date: entryTs.toISOString(), exitDate: exitTs.toISOString(), symbol: root, contractMonth: month, direction,
+      contracts: qty, entry, exit, stopLoss: num(H(r, 'stop', 'stoploss', 'sl')) || null, takeProfit: num(H(r, 'target', 'takeprofit', 'tp')) || null,
+      tickSize, tickValue, ticks: calc.ticks, points: calc.points, grossPnl: gross, fees, pnl: net, isPositive: net >= 0,
+      riskDollars: null, rMultiple: null, mae: null, mfe: null,
+      durationMinutes: Math.max(0, Math.round((exitTs.getTime() - entryTs.getTime()) / 60000)), session: detectFuturesSession(entryTs),
+      timeframe: null, setup: H(r, 'setup') || null, strategy: H(r, 'strategy') || null, marketCondition: null, bias: null, confidence: null,
+      tags: ['IMPORTED'], mistakes: [], emotions: [], rating: null, notes: H(r, 'notes', 'comment') || null, lessons: null, proof: null,
+    });
+  });
+  return out;
+}
+
+export function detectCsvFormat(text: string): 'tradovate' | 'generic' | 'unknown' {
+  const head = (parseCsv(text)[0] || []).map(h => h.trim());
+  if (head.includes('Pair ID') && head.includes('Buy Price') && head.includes('Sell Price')) return 'tradovate';
+  const lower = head.map(h => h.toLowerCase().replace(/[^a-z]/g, ''));
+  const has = (...n: string[]) => n.some(x => lower.includes(x));
+  if (has('symbol', 'contract', 'instrument', 'product') && has('entry', 'entryprice', 'open', 'openprice', 'buyprice') && has('exit', 'exitprice', 'close', 'closeprice', 'sellprice')) return 'generic';
+  return 'unknown';
+}
+
+export function parseFuturesCsv(text: string, opts: ParseOptions = {}) {
+  const format = detectCsvFormat(text);
+  const trades = format === 'tradovate' ? parseTradovatePositionHistory(text, opts) : format === 'generic' ? parseGenericFuturesCsv(text, opts) : [];
+  return { format, trades };
+}
+
+/* ───────────── Screenshot (AI vision) → futures rows ───────────── */
+
+export function extractedToFutures(items: ExtractedTrade[], opts: ParseOptions = {}): ImportedFuturesTrade[] {
+  return items.map((t, i) => {
+    const { root, month } = splitContractCode(t.symbol || '');
+    const direction: 'LONG' | 'SHORT' = t.type === 'SELL' ? 'SHORT' : 'LONG';
+    const qty = Math.max(1, Math.round(Number(t.volume) || 1));
+    const entry = num(String(t.entry_price ?? '')); const exit = num(String(t.exit_price ?? ''));
+    const spec = getContractSpec(root);
+    const entryTs = parseBrokerTimestamp(t.date_time || '') || new Date();
+    const feePer = opts.feesPerContract != null ? opts.feesPerContract : (spec?.defaultFees ?? 0);
+    const fees = Number((t.commission != null && !isNaN(Number(t.commission)) ? Math.abs(Number(t.commission)) : feePer * qty).toFixed(2));
+    const { tickSize, tickValue } = resolveTickSpec(root);
+    const valid = !isNaN(entry) && !isNaN(exit);
+    const calc = valid ? calculateFuturesPnl({ symbol: root, direction, entry, exit, contracts: qty, fees, tickSize, tickValue }) : null;
+    const brokerPnl = t.profit != null && !isNaN(Number(t.profit)) ? Number(t.profit) : undefined;
+    const gross = calc ? (brokerPnl != null && Math.abs(calc.grossPnl - brokerPnl) > Math.max(1, Math.abs(brokerPnl) * 0.02) ? brokerPnl : calc.grossPnl) : (brokerPnl ?? 0);
+    const net = Number((gross - fees).toFixed(2));
+    const warnings: string[] = [];
+    if (!valid) warnings.push('Entry/exit not readable, check prices');
+    if (!spec) warnings.push(`Unknown contract ${root}`);
+    return {
+      importKey: `vision|${root}|${entryTs.toISOString()}|${entry}|${exit}|${qty}|${i}`,
+      brokerPnl, source: 'vision', warnings,
+      accountId: null, date: entryTs.toISOString(), exitDate: null, symbol: root, contractMonth: month, direction, contracts: qty,
+      entry: valid ? entry : 0, exit: valid ? exit : 0, stopLoss: null, takeProfit: null, tickSize, tickValue,
+      ticks: calc?.ticks ?? 0, points: calc?.points ?? 0, grossPnl: gross, fees, pnl: net, isPositive: net >= 0,
+      riskDollars: null, rMultiple: null, mae: null, mfe: null, durationMinutes: null, session: detectFuturesSession(entryTs),
+      timeframe: null, setup: null, strategy: t.strategy || null, marketCondition: null, bias: null, confidence: t.confidence || null,
+      tags: ['IMPORTED', 'OCR'], mistakes: [], emotions: [], rating: null, notes: null, lessons: null, proof: null,
+    };
+  });
+}
+
+/** True when an equivalent trade already exists in the journal */
+export function isDuplicate(candidate: ImportedFuturesTrade, existing: FuturesTrade[]): boolean {
+  const ct = new Date(candidate.date).getTime();
+  return existing.some(e => e.symbol === candidate.symbol && e.direction === candidate.direction && e.contracts === candidate.contracts
+    && Math.abs(e.entry - candidate.entry) < 1e-6 && Math.abs(e.exit - candidate.exit) < 1e-6 && Math.abs(new Date(e.date).getTime() - ct) < 120000);
+}
+
+export function stripImportMeta(t: ImportedFuturesTrade): Omit<FuturesTrade, 'id' | 'createdAt' | 'userId'> {
+  const { importKey, brokerPnl, source, warnings, ...rest } = t;
+  return rest;
+}

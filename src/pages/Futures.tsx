@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from "motion/react";
 import {
   Plus, ChevronDown, Calendar, Trash2, X, CheckSquare, Square, Sparkles, Zap, LayoutGrid, List, BookOpen, BrainCircuit,
   TrendingUp, TrendingDown, Target, Activity, Flame, ChevronLeft, ChevronRight, Shield, Clock, Award, AlertTriangle,
-  Gauge, Save, Loader2, CheckCircle2, Sun, Moon, Crosshair, BarChart3, Lightbulb, Layers, Hash, Percent, Timer, Database,
+  Gauge, Save, Loader2, CheckCircle2, Sun, Moon, Crosshair, BarChart3, Lightbulb, Layers, Hash, Percent, Timer, Database, UploadCloud,
 } from "lucide-react";
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, ReferenceLine,
@@ -15,6 +15,7 @@ import { useFuturesTrades } from "../hooks/useFuturesTrades";
 import { useAccountContext } from "../contexts/AccountContext";
 import { FuturesTradeModal, fmtDuration } from "../components/FuturesTradeModal";
 import { FuturesTradeDrawer } from "../components/FuturesTradeDrawer";
+import { FuturesImportModal } from "../components/FuturesImportModal";
 import { calculateFuturesIntelligence, groupIntelligence, gradeTradingDay } from "../lib/futuresMath";
 import { getContractSpec, FUTURES_SESSIONS, EMOTION_OPTIONS } from "../constants/futuresContracts";
 import type { FuturesTrade, FuturesDailyJournal } from "../types/database";
@@ -28,11 +29,12 @@ const CARD = "bg-white dark:bg-[#16181f] rounded-3xl border border-gray-200/80 d
 const TOOLTIP_STYLE = { backgroundColor: '#1f222e', borderRadius: '12px', border: 'none', color: '#fff', fontSize: 12 };
 
 export function Futures() {
-  const { trades: allTrades, dailyJournals, loading, error, addTrade, updateTrades, deleteTrades, fetchTradeProof, saveDailyJournal } = useFuturesTrades();
+  const { trades: allTrades, dailyJournals, loading, error, addTrade, addTrades, updateTrades, deleteTrades, fetchTradeProof, saveDailyJournal } = useFuturesTrades();
   const { selectedAccountId } = useAccountContext();
 
   const [view, setView] = useState<View>("overview");
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
   const [editingTrade, setEditingTrade] = useState<FuturesTrade | null>(null);
   const [drawerTrade, setDrawerTrade] = useState<FuturesTrade | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -111,13 +113,20 @@ export function Futures() {
         title="Futures"
         subtitle="Futures Trading Journal"
         actionButton={
-          <button onClick={() => { setEditingTrade(null); setIsModalOpen(true); }} className="flex items-center gap-1.5 sm:gap-2 bg-[#111827] dark:bg-white text-white dark:text-gray-900 px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-2xl font-semibold text-xs transition-all shadow-xs hover:bg-black dark:hover:bg-gray-100 group">
-            <Plus className="w-4 h-4 group-hover:scale-110 transition-transform" />
-            <span className="hidden sm:inline">Log Futures Trade</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button onClick={() => setIsImportOpen(true)} className="btn-secondary text-xs" title="Import CSV or screenshot">
+              <UploadCloud className="w-4 h-4" />
+              <span className="hidden sm:inline">Import</span>
+            </button>
+            <button onClick={() => { setEditingTrade(null); setIsModalOpen(true); }} className="flex items-center gap-1.5 sm:gap-2 bg-[#111827] dark:bg-white text-white dark:text-gray-900 px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-2xl font-semibold text-xs transition-all shadow-xs hover:bg-black dark:hover:bg-gray-100 group">
+              <Plus className="w-4 h-4 group-hover:scale-110 transition-transform" />
+              <span className="hidden sm:inline">Log Futures Trade</span>
+            </button>
+          </div>
         }
       />
 
+      <FuturesImportModal isOpen={isImportOpen} onClose={() => setIsImportOpen(false)} existing={allTrades} onImport={addTrades} />
       <FuturesTradeModal isOpen={isModalOpen} onClose={() => { setIsModalOpen(false); setEditingTrade(null); }} onSubmit={handleSubmit} trade={editingTrade} />
       {drawerTrade && (
         <FuturesTradeDrawer
@@ -181,7 +190,7 @@ export function Futures() {
           </div>
         )}
 
-        {view === "overview" && <OverviewView trades={filtered} intel={intel} loading={loading} onOpen={setDrawerTrade} onNew={() => { setEditingTrade(null); setIsModalOpen(true); }} />}
+        {view === "overview" && <OverviewView trades={filtered} intel={intel} loading={loading} onOpen={setDrawerTrade} onNew={() => { setEditingTrade(null); setIsModalOpen(true); }} onImport={() => setIsImportOpen(true)} />}
         {view === "log" && <LogView trades={filtered} loading={loading} selectedIds={selectedIds} setSelectedIds={setSelectedIds} toggleSelect={toggleSelect} onOpen={setDrawerTrade} onNew={() => { setEditingTrade(null); setIsModalOpen(true); }} />}
         {view === "daily" && <DailyView trades={accountTrades} journals={dailyJournals} selectedDay={selectedDay} setSelectedDay={setSelectedDay} onOpen={setDrawerTrade} onSave={saveDailyJournal} onNew={() => { setEditingTrade(null); setIsModalOpen(true); }} />}
         {view === "intelligence" && <IntelligenceView trades={filtered} intel={intel} />}
@@ -220,13 +229,16 @@ function KpiCard({ label, value, sub, icon: Icon, tone = 'default', accent = 'am
   );
 }
 
-function EmptyState({ onNew, title = "No futures trades yet", desc = "Log your first ES, NQ, CL or GC execution to unlock daily and technical intelligence." }: { onNew: () => void; title?: string; desc?: string }) {
+function EmptyState({ onNew, onImport, title = "No futures trades yet", desc = "Log your first ES, NQ, CL or GC execution, or import a Tradovate CSV, to unlock daily and technical intelligence." }: { onNew: () => void; onImport?: () => void; title?: string; desc?: string }) {
   return (
     <div className="py-14 text-center flex flex-col items-center justify-center p-6 bg-gray-50/50 dark:bg-neutral-900/30 rounded-3xl border border-dashed border-gray-200 dark:border-neutral-800">
       <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-500 flex items-center justify-center mb-3"><Zap className="w-6 h-6" /></div>
       <h4 className="text-sm font-bold text-gray-900 dark:text-white mb-1">{title}</h4>
       <p className="text-xs text-gray-400 mb-4 max-w-sm">{desc}</p>
-      <button onClick={onNew} className="btn-primary px-4 py-2 text-xs font-semibold rounded-2xl shadow-xs"><Plus className="w-3.5 h-3.5" /> Log Futures Trade (N)</button>
+      <div className="flex items-center gap-2">
+        <button onClick={onNew} className="btn-primary px-4 py-2 text-xs font-semibold rounded-2xl shadow-xs"><Plus className="w-3.5 h-3.5" /> Log Futures Trade (N)</button>
+        {onImport && <button onClick={onImport} className="btn-secondary px-4 py-2 text-xs font-semibold rounded-2xl shadow-xs"><UploadCloud className="w-3.5 h-3.5" /> Import CSV</button>}
+      </div>
     </div>
   );
 }
@@ -273,7 +285,7 @@ function Mini({ label, value }: { label: string; value: string }) {
 
 /* ─────────────────────────── Overview ─────────────────────────── */
 
-function OverviewView({ trades, intel, loading, onOpen, onNew }: { trades: FuturesTrade[]; intel: ReturnType<typeof calculateFuturesIntelligence>; loading: boolean; onOpen: (t: FuturesTrade) => void; onNew: () => void }) {
+function OverviewView({ trades, intel, loading, onOpen, onNew, onImport }: { trades: FuturesTrade[]; intel: ReturnType<typeof calculateFuturesIntelligence>; loading: boolean; onOpen: (t: FuturesTrade) => void; onNew: () => void; onImport: () => void }) {
   const chrono = useMemo(() => [...trades].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()), [trades]);
 
   const equity = useMemo(() => {
@@ -291,7 +303,7 @@ function OverviewView({ trades, intel, loading, onOpen, onNew }: { trades: Futur
   const today = useMemo(() => trades.filter(t => isSameDay(new Date(t.date), new Date())), [trades]);
   const todayIntel = useMemo(() => calculateFuturesIntelligence(today), [today]);
 
-  if (!loading && trades.length === 0) return <EmptyState onNew={onNew} />;
+  if (!loading && trades.length === 0) return <EmptyState onNew={onNew} onImport={onImport} />;
 
   const s = intel.streaks;
   return (

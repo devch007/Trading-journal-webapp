@@ -148,6 +148,18 @@ export function useFuturesTrades() {
     fetchTrades();
   }, [user, fetchTrades]);
 
+  /** Bulk insert (imports). Inserts in chunks to stay under request limits. */
+  const addTrades = useCallback(async (list: NewFuturesTrade[]) => {
+    if (!user || list.length === 0) return;
+    const now = new Date().toISOString();
+    for (let i = 0; i < list.length; i += 50) {
+      const chunk = list.slice(i, i + 50).map(t => ({ ...t, userId: user.id, createdAt: now }));
+      const { error } = await supabase.from('futures_trades').insert(chunk);
+      if (error) { console.error('Error importing futures trades:', error); throw error; }
+    }
+    fetchTrades();
+  }, [user, fetchTrades]);
+
   const updateTrades = useCallback(async (tradeIds: string[], data: Partial<FuturesTrade>) => {
     if (!user) return;
     const { error } = await supabase.from('futures_trades').update(data).in('id', tradeIds);
@@ -177,6 +189,6 @@ export function useFuturesTrades() {
 
   return {
     trades, dailyJournals, loading, error,
-    addTrade, updateTrades, deleteTrades, fetchTradeProof, saveDailyJournal, refresh: fetchTrades,
+    addTrade, addTrades, updateTrades, deleteTrades, fetchTradeProof, saveDailyJournal, refresh: fetchTrades,
   };
 }
