@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { Search, ArrowUpRight, ArrowDownLeft } from "lucide-react";
 import type { FuturesTrade } from "../../types/database";
@@ -15,9 +15,11 @@ function Spark({ data }: { data: number[] }) {
   const pts = data.map((v, i) => [(i / Math.max(1, data.length - 1)) * w, h - 3 - ((v - min) / span) * (h - 6)] as const);
   const line = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
   const up = data[data.length - 1] >= 0;
+  const gid = `sp${useId().replace(/:/g, '')}`;
   return (
     <svg viewBox={`0 0 ${w} ${h}`} className="w-[96px] sm:w-[120px] h-10" preserveAspectRatio="none">
-      <path d={`${line} L${w},${h} L0,${h} Z`} fill={up ? 'var(--i-up)' : 'var(--i-down)'} opacity={0.14} />
+      <defs><linearGradient id={gid} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={up ? 'var(--i-up)' : 'var(--i-down)'} stopOpacity={0.42} /><stop offset="1" stopColor={up ? 'var(--i-up)' : 'var(--i-down)'} stopOpacity={0} /></linearGradient></defs>
+      <path d={`${line} L${w},${h} L0,${h} Z`} fill={`url(#${gid})`} />
       <motion.path d={line} fill="none" stroke={up ? 'var(--i-up)' : 'var(--i-down)'} strokeWidth={1.4} vectorEffect="non-scaling-stroke" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.8, ease: EASE }} />
     </svg>
   );
@@ -82,8 +84,9 @@ export function TagsView({ trades, right }: { trades: FuturesTrade[]; right?: Re
         <Panel i={1} title={`Tags · win rate × ${useR ? 'R' : 'avg per trade'}`} right={best ? `best ${best.name} · ${fmtAvg(best.avg, useR)}` : undefined}
           signal={best && worst ? `${best.name} pays ${fmtAvg(best.avg, useR)} a trade; ${worst.name} costs ${fmtAvg(worst.avg, useR)}.` : best ? `${best.name} pays ${fmtAvg(best.avg, useR)} a trade. Nothing tagged is costing you yet.` : worst ? `${worst.name} costs ${fmtAvg(worst.avg, useR)} a trade. Nothing tagged is paying yet.` : 'Tag a few more trades to see what pays.'}>
           <div className="relative h-[340px] sm:h-[400px] ml-9 mr-3 mt-5 mb-9">
-            <span className="absolute left-0 right-0 top-1/2 h-px" style={{ background: 'var(--i-line-2)' }} />
-            <span className="absolute top-0 bottom-0 left-1/2 w-px" style={{ background: 'var(--i-line-2)' }} />
+            <span className="absolute inset-0 rounded-2xl pointer-events-none" style={{ background: 'radial-gradient(60% 70% at 88% 8%, color-mix(in srgb, var(--i-up) 20%, transparent), transparent 70%), radial-gradient(60% 70% at 12% 92%, color-mix(in srgb, var(--i-down) 20%, transparent), transparent 70%)' }} />
+            <span className="absolute left-0 right-0 top-1/2 h-px" style={{ background: 'linear-gradient(to right, color-mix(in srgb, var(--i-down) 55%, transparent), var(--i-line-2) 50%, color-mix(in srgb, var(--i-up) 55%, transparent))' }} />
+            <span className="absolute top-0 bottom-0 left-1/2 w-px" style={{ background: 'linear-gradient(to top, color-mix(in srgb, var(--i-down) 55%, transparent), var(--i-line-2) 50%, color-mix(in srgb, var(--i-up) 55%, transparent))' }} />
             <span className="absolute right-0 -top-4 text-[11px] ink-t3 inline-flex items-center gap-1">Keep doing <ArrowUpRight className="w-3 h-3" /></span>
             <span className="absolute left-0 -bottom-8 text-[11px] ink-t3 inline-flex items-center gap-1"><ArrowDownLeft className="w-3 h-3" /> Stop doing{hiddenLabels > 0 && <span className="ink-t4 ml-2">· hover a bubble for its name</span>}</span>
             {yTicks.map(v => <span key={v} className="absolute -left-9 w-8 text-right ink-label -translate-y-1/2" style={{ top: `${50 - (v / yMax) * 44}%`, fontSize: 9 }}>{useR ? `${v > 0 ? '+' : ''}${v.toFixed(1)}R` : `${v < 0 ? '-' : v > 0 ? '+' : ''}$${Math.abs(v)}`}</span>)}
@@ -94,7 +97,7 @@ export function TagsView({ trades, right }: { trades: FuturesTrade[]; right?: Re
               return (
                 <motion.div key={t.id} className="absolute" style={{ left: `${x}%`, bottom: `${y}%`, zIndex: hover === t.id ? 5 : 1 }} initial={{ opacity: 0, scale: 0.5 }} animate={{ opacity: dim ? 0.25 : 1, scale: 1 }} transition={{ duration: 0.45, delay: hover ? 0 : 0.15 + i * 0.04, ease: EASE }}
                   onMouseEnter={() => setHover(t.id)} onMouseLeave={() => setHover(null)}>
-                  <span className="absolute rounded-full cursor-default" style={{ width: d, height: d, left: -d / 2, top: -d / 2, background: `radial-gradient(circle at 35% 30%, color-mix(in srgb, ${c} 75%, transparent), color-mix(in srgb, ${c} 22%, transparent))`, border: `1px solid ${c}` }} />
+                  <span className="absolute rounded-full cursor-default" style={{ width: d, height: d, left: -d / 2, top: -d / 2, background: `radial-gradient(circle at 32% 26%, color-mix(in srgb, ${c} 55%, #fff) 0%, ${c} 38%, color-mix(in srgb, ${c} 30%, transparent) 100%)`, boxShadow: `0 0 ${Math.round(d * 0.7)}px color-mix(in srgb, ${c} ${hover === t.id ? 55 : 30}%, transparent), inset 0 0 0 1px color-mix(in srgb, ${c} 70%, transparent)`, transition: 'box-shadow .25s' }} />
                   {(showLabel || hover === t.id) && (
                     <span className="absolute whitespace-nowrap -translate-y-1/2 pointer-events-none rounded-md" style={{ ...(leftLabel ? { right: d / 2 + 8, textAlign: 'right' } : { left: d / 2 + 8 }), ...(hover === t.id && !showLabel ? { background: 'var(--i-overlay)', padding: '3px 7px', border: '1px solid var(--i-line-2)' } : {}) }}>
                       <span className="block text-[12px]" style={{ fontWeight: 600 }}>{t.name}</span>

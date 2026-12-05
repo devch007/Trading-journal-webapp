@@ -32,8 +32,30 @@ export function FuturesImportModal({ isOpen, onClose, existing, onImport, feePla
   const [busy, setBusy] = useState<'parsing' | 'vision' | 'importing' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<number | null>(null);
+  const [lastTags, setLastTags] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  // ── Tags: some for every trade in the file, some for single rows ──
+  const [allTags, setAllTags] = useState<string[]>([]);
+  const [rowTags, setRowTags] = useState<Record<string, string[]>>({});
+  const [tagDraft, setTagDraft] = useState("");
+  const [rowDraft, setRowDraft] = useState<{ key: string; text: string } | null>(null);
+  const clean = (v: string) => v.split(',').map(x => x.trim()).filter(Boolean);
+  const addAll = (v: string) => { const add = clean(v); if (add.length) setAllTags(t => [...t, ...add.filter(x => !t.some(y => y.toLowerCase() === x.toLowerCase()))]); setTagDraft(""); };
+  const addRow = (key: string, v: string) => { const add = clean(v); if (add.length) setRowTags(m => { const cur = m[key] || []; return { ...m, [key]: [...cur, ...add.filter(x => !cur.some(y => y.toLowerCase() === x.toLowerCase()))] }; }); };
+  /** Tags already used in the journal, most used first */
+  const knownTags = useMemo(() => {
+    const n = new Map<string, number>();
+    existing.forEach(t => (t.tags || []).forEach(x => { if (x && !['IMPORTED', 'OCR'].includes(x.toUpperCase())) n.set(x, (n.get(x) || 0) + 1); }));
+    return [...n.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k).slice(0, 10);
+  }, [existing]);
+  const suggestions = (knownTags.length ? knownTags : ['A+ setup', 'News', 'Open drive', 'Reversal', 'Trend day']).filter(k => !allTags.some(t => t.toLowerCase() === k.toLowerCase()));
+  const withTags = (r: ImportedFuturesTrade) => {
+    const out: string[] = [];
+    [...(r.tags || []), ...allTags, ...(rowTags[r.importKey] || [])].forEach(x => { if (!out.some(y => y.toLowerCase() === x.toLowerCase())) out.push(x); });
+    return out;
+  };
 
   const feeOpt = feesPerContract === "" ? null : (parseFloat(feesPerContract) || 0);
 
@@ -49,7 +71,7 @@ export function FuturesImportModal({ isOpen, onClose, existing, onImport, feePla
   const rowsKey = rows.map(r => r.importKey).join(',');
   React.useEffect(() => { setSelected(new Set(rows.filter(r => !dupKeys.has(r.importKey)).map(r => r.importKey))); }, [rowsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const reset = () => { setRawCsv(null); setVisionRows(null); setFileName(""); setFormat(null); setError(null); setDone(null); setSelected(new Set()); };
+  const reset = () => { setRawCsv(null); setVisionRows(null); setFileName(""); setFormat(null); setError(null); setDone(null); setSelected(new Set()); setAllTags([]); setRowTags({}); setTagDraft(""); setRowDraft(null); };
 
   const handleFile = useCallback(async (file: File) => {
     setError(null); setDone(null); setFileName(file.name);
@@ -85,7 +107,9 @@ export function FuturesImportModal({ isOpen, onClose, existing, onImport, feePla
   const handleImport = async () => {
     if (chosen.length === 0) return;
     setBusy('importing'); setError(null);
-    try { await onImport(chosen.map(stripImportMeta)); setDone(chosen.length); }
+    const pending = clean(tagDraft);
+    setLastTags([...new Set([...allTags, ...pending, ...chosen.flatMap(r => rowTags[r.importKey] || [])])]); // a tag typed but not yet confirmed still counts
+    try { await onImport(chosen.map(r => { const tags = withTags(r); pending.forEach(x => { if (!tags.some(y => y.toLowerCase() === x.toLowerCase())) tags.push(x); }); return { ...stripImportMeta(r), tags }; })); setDone(chosen.length); }
     catch (e: any) { setError(`Import failed: ${e?.message || 'unknown error'}. If this is the first futures trade, run the migration in supabase/migrations/20261205_futures_journal.sql.`); }
     finally { setBusy(null); }
   };
@@ -139,7 +163,7 @@ export function FuturesImportModal({ isOpen, onClose, existing, onImport, feePla
                 <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: EASE }} className="py-8 text-center">
                   <span className="w-10 h-10 rounded-full inline-flex items-center justify-center mb-4" style={{ background: 'color-mix(in srgb, var(--i-up) 14%, transparent)', color: 'var(--i-up)' }}><Check className="w-5 h-5" /></span>
                   <h3 className="text-[18px]">{done} trade{done === 1 ? '' : 's'} imported</h3>
-                  <p className="text-[13px] ink-t3 mt-1.5">Open any trade to add its setup, mistakes and notes.</p>
+                  <p className="text-[13px] ink-t3 mt-1.5">{lastTags.length ? <>Tagged {lastTags.join(", ")}. See how they perform in the Tags tab.</> : "Open any trade to add its setup, mistakes and notes."}</p>
                   <div className="flex items-center justify-center gap-2 mt-5">
                     <button onClick={reset} className="ink-btn-ghost">Import another</button>
                     <button onClick={close} className="ink-btn">Done</button>
@@ -180,12 +204,31 @@ export function FuturesImportModal({ isOpen, onClose, existing, onImport, feePla
                   {format_ !== 'vision' && plan !== 'none' && feeOpt == null && <p className="text-[12px] ink-t3">{detected ? `${FEE_PLANS[plan].label} account detected. ` : ''}Net P&L below is the broker's profit minus {FEE_PLANS[plan].label} fees ({Object.entries(FEE_PLANS[plan].perContract).map(([k, v]) => `${k} $${v.toFixed(2)}`).join(', ')} per contract, round trip).</p>}
                   {format_ === 'vision' && <p className="ink-well px-4 py-3 text-[12px] ink-t2">Read by AI from your screenshot. Check contract, side, size and prices before importing.</p>}
 
+                  <div className="ink-well px-4 py-3.5">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="text-[13px]" style={{ fontWeight: 500 }}>Tag these trades</span>
+                      <span className="text-[11px] ink-t3">Goes on every selected trade and shows in the Tags tab. Use the Tags column for a single trade.</span>
+                    </div>
+                    <div className="ink-input flex flex-wrap items-center gap-1.5 mt-2.5 !p-1.5" onClick={e => (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.focus()}>
+                      {allTags.map(t => <button type="button" key={t} className="ink-chip ink-chip-on cursor-pointer" onClick={() => setAllTags(allTags.filter(x => x !== t))}>{t} <X className="w-2.5 h-2.5" /></button>)}
+                      <input value={tagDraft} onChange={e => setTagDraft(e.target.value)} onBlur={() => addAll(tagDraft)}
+                        onKeyDown={e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addAll(tagDraft); } else if (e.key === 'Backspace' && !tagDraft && allTags.length) setAllTags(allTags.slice(0, -1)); }}
+                        className="flex-1 min-w-[140px] bg-transparent outline-none text-[13px] py-1 px-1.5" placeholder={allTags.length ? 'Add another…' : 'Type a tag and press Enter'} aria-label="Tags for all selected trades" />
+                    </div>
+                    {suggestions.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                        <span className="text-[11px] ink-t4 mr-0.5">{knownTags.length ? 'Your tags' : 'Ideas'}</span>
+                        {suggestions.map(t => <button type="button" key={t} className="ink-chip cursor-pointer" onClick={() => addAll(t)}>+ {t}</button>)}
+                      </div>
+                    )}
+                  </div>
+
                   <div className="overflow-x-auto rounded-xl" style={{ border: '1px solid var(--i-line)' }}>
                     <table className="w-full text-left border-collapse text-[12px]">
                       <thead>
                         <tr style={{ background: 'var(--i-raised)' }}>
                           <th className="py-2.5 pl-3 w-8"><button onClick={() => setSelected(selected.size === rows.length ? new Set() : new Set(rows.map(r => r.importKey)))} className="cursor-pointer align-middle"><Box on={selected.size === rows.length} /></button></th>
-                          {['Time', 'Contract', 'Side', 'Qty', 'Entry', 'Exit', 'Ticks', 'Held', 'Fees', 'Net P&L', ''].map((h, i) => <th key={i} className={`py-2.5 px-2 ink-label ${[3, 4, 5, 6, 8, 9].includes(i) ? 'text-right' : ''}`}>{h}</th>)}
+                          {['Time', 'Contract', 'Side', 'Qty', 'Entry', 'Exit', 'Ticks', 'Held', 'Fees', 'Net P&L', 'Tags', ''].map((h, i) => <th key={i} className={`py-2.5 px-2 ink-label ${[3, 4, 5, 6, 8, 9].includes(i) ? 'text-right' : ''}`}>{h}</th>)}
                         </tr>
                       </thead>
                       <tbody>
@@ -204,6 +247,16 @@ export function FuturesImportModal({ isOpen, onClose, existing, onImport, feePla
                               <td className="py-2.5 px-2 ink-t3 ink-tnum whitespace-nowrap">{r.durationMinutes != null ? fmtDuration(r.durationMinutes) : '—'}</td>
                               <td className="py-2.5 px-2 text-right ink-tnum ink-t3">${r.fees.toFixed(2)}</td>
                               <td className={`py-2.5 px-2 text-right ink-num text-[13px] ${tone(r.pnl)}`}>{money(r.pnl)}</td>
+                              <td className="py-1.5 px-2" onClick={e => e.stopPropagation()}>
+                                <div className="flex flex-wrap items-center gap-1 min-w-[150px] max-w-[240px]">
+                                  {sel && allTags.map(t => <span key={`a-${t}`} className="ink-chip">{t}</span>)}
+                                  {(rowTags[r.importKey] || []).map(t => <button type="button" key={t} className="ink-chip cursor-pointer" title="Remove" onClick={() => setRowTags(m => ({ ...m, [r.importKey]: (m[r.importKey] || []).filter(x => x !== t) }))}>{t} <X className="w-2.5 h-2.5" /></button>)}
+                                  <input value={rowDraft?.key === r.importKey ? rowDraft.text : ''} onChange={e => setRowDraft({ key: r.importKey, text: e.target.value })}
+                                    onBlur={() => { if (rowDraft?.key === r.importKey) { addRow(r.importKey, rowDraft.text); setRowDraft(null); } }}
+                                    onKeyDown={e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addRow(r.importKey, rowDraft?.key === r.importKey ? rowDraft.text : ''); setRowDraft(null); } }}
+                                    className="w-[64px] focus:w-[110px] transition-[width] bg-transparent outline-none text-[12px] py-1 px-1 rounded-md" style={{ border: '1px dashed var(--i-line-2)' }} placeholder="+ tag" aria-label="Tags for this trade" />
+                                </div>
+                              </td>
                               <td className="py-2.5 px-2 whitespace-nowrap">
                                 {dup && <span className="ink-chip">Already in journal</span>}
                                 {r.warnings && r.warnings.length > 0 && <span title={r.warnings.join('\n')} className="ink-chip ml-1"><Info className="w-3 h-3" /> note</span>}
