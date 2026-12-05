@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence, MotionConfig } from "motion/react";
-import { Plus, ChevronLeft, ChevronRight, Menu, UploadCloud, Check, ArrowUpRight, ArrowDownRight, Database, CalendarDays } from "lucide-react";
+import { Plus, ChevronLeft, ChevronRight, Menu, UploadCloud, Check, ArrowUpRight, ArrowDownRight, Database, CalendarDays, Sparkles } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, addDays, subDays, addMonths, subMonths, getDay, startOfWeek, endOfWeek } from "date-fns";
 import "../styles/ink.css";
@@ -11,6 +11,7 @@ import { FuturesTradeModal } from "../components/FuturesTradeModal";
 import { FuturesTradeDrawer } from "../components/FuturesTradeDrawer";
 import { FuturesImportModal } from "../components/FuturesImportModal";
 import { calculateFuturesIntelligence, groupIntelligence, gradeTradingDay } from "../lib/futuresMath";
+import { analyzeBehavior, coachDay, type Bucket } from "../lib/futuresInsights";
 import { getContractSpec } from "../constants/futuresContracts";
 import type { FuturesTrade, FuturesDailyJournal } from "../types/database";
 import { EASE, money, tone, signed, fmtDuration, Rise, CountUp, Seg, Field, SideChip } from "../components/futures/ui";
@@ -118,7 +119,7 @@ export function Futures() {
             <motion.div key={view} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.22, ease: EASE }}>
               {view === "journal" && <JournalView trades={trades} journals={dailyJournals} day={selectedDay} setDay={setSelectedDay} onOpen={setDrawerTrade} onNew={openNew} onImport={() => setIsImportOpen(true)} onSave={saveDailyJournal} />}
               {view === "trades" && <TradesView trades={ranged} loading={loading} range={range} setRange={setRange} onOpen={setDrawerTrade} onNew={openNew} onImport={() => setIsImportOpen(true)} />}
-              {view === "insights" && <InsightsView trades={ranged} allTrades={trades} range={range} setRange={setRange} onDay={goToDay} onNew={openNew} onImport={() => setIsImportOpen(true)} />}
+              {view === "insights" && <InsightsView trades={ranged} allTrades={trades} journals={dailyJournals} range={range} setRange={setRange} onDay={goToDay} onNew={openNew} onImport={() => setIsImportOpen(true)} />}
             </motion.div>
           </AnimatePresence>
         </main>
@@ -233,6 +234,10 @@ function JournalView({ trades, journals, day, setDay, onOpen, onNew, onImport, o
   }, [dayTrades]);
 
   const hasTrades = dayTrades.length > 0;
+  const coach = useMemo(() => coachDay(dayTrades, trades, isToday), [dayTrades, trades, isToday]);
+  const dayMistakes = dayTrades.reduce((n, t) => n + (t.mistakes?.length || 0), 0);
+  const grade = hasTrades ? gradeTradingDay({ pnl: intel.netPnl, trades: dayTrades.length, mistakes: dayMistakes, planFollowed: form.planFollowed ?? null }) : null;
+  const dayFees = dayTrades.reduce((s, t) => s + (Number(t.fees) || 0), 0);
 
   return (
     <div className="space-y-5">
@@ -266,7 +271,7 @@ function JournalView({ trades, journals, day, setDay, onOpen, onNew, onImport, o
       </Rise>
 
       {/* Day result */}
-      <Rise i={1} className="ink-card overflow-hidden">
+      <Rise i={1} className={`ink-card ink-hero overflow-hidden ${hasTrades ? (intel.netPnl >= 0 ? 'ink-hero-up' : 'ink-hero-down') : ''}`}>
         <div className="grid grid-cols-1 md:grid-cols-[1fr_minmax(0,420px)]">
           <div className="p-6 sm:p-7">
             <div className="flex items-center gap-2">
@@ -282,6 +287,15 @@ function JournalView({ trades, journals, day, setDay, onOpen, onNew, onImport, o
                 ? <>{dayTrades.length} trade{dayTrades.length === 1 ? '' : 's'} · {intel.wins} won, {intel.losses} lost · {signed(intel.totalTicks)} ticks{intel.avgR ? ` · ${signed(intel.avgR, 'R')} avg` : ''}</>
                 : isToday ? 'No trades yet today. Write your plan, then log trades as you take them.' : 'No trades on this day.'}
             </p>
+            {hasTrades && (
+              <div className="flex flex-wrap gap-2 mt-5">
+                <Stat label="Day grade" value={grade || '—'} />
+                <Stat label="Win rate" value={`${Math.round(intel.winRate)}%`} />
+                <Stat label="Best trade" value={money(intel.largestWin, 0)} cls={intel.largestWin > 0 ? 'ink-up' : ''} />
+                <Stat label="Worst trade" value={intel.largestLoss ? money(-Math.abs(intel.largestLoss), 0) : '$0'} cls={intel.largestLoss ? 'ink-down' : ''} />
+                <Stat label="Fees" value={`$${dayFees.toFixed(2)}`} />
+              </div>
+            )}
           </div>
           <div className="h-[130px] md:h-auto md:min-h-[150px] relative">
             {spark.length > 1 && (
@@ -296,6 +310,16 @@ function JournalView({ trades, journals, day, setDay, onOpen, onNew, onImport, o
             )}
           </div>
         </div>
+        {coach.length > 0 && (
+          <div className="px-6 sm:px-7 py-4 border-t grid gap-x-8 gap-y-2 md:grid-cols-[auto_1fr] items-start" style={{ borderColor: 'var(--i-line)', background: 'color-mix(in srgb, var(--i-raised) 70%, transparent)' }}>
+            <span className="ink-label inline-flex items-center gap-1.5 pt-1"><Sparkles className="w-3 h-3" /> Coach</span>
+            <div className="space-y-1.5">
+              {coach.map((n, i) => (
+                <motion.p key={n.text} className="ink-note" data-tone={n.tone} initial={{ opacity: 0, x: -4 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.35, delay: 0.25 + i * 0.07, ease: EASE }}><i />{n.text}</motion.p>
+              ))}
+            </div>
+          </div>
+        )}
       </Rise>
 
       {/* Plan → Trades → Review */}
@@ -501,8 +525,9 @@ const holdBucket = (m?: number | null) => m == null ? undefined : m < 5 ? 'Under
 
 interface Finding { title: React.ReactNode; value: string; detail: string; cls: string }
 
-function InsightsView({ trades, allTrades, range, setRange, onDay, onNew, onImport }: { trades: FuturesTrade[]; allTrades: FuturesTrade[]; range: Range; setRange: (r: Range) => void; onDay: (d: Date) => void; onNew: () => void; onImport: () => void }) {
+function InsightsView({ trades, allTrades, journals, range, setRange, onDay, onNew, onImport }: { trades: FuturesTrade[]; allTrades: FuturesTrade[]; journals: FuturesDailyJournal[]; range: Range; setRange: (r: Range) => void; onDay: (d: Date) => void; onNew: () => void; onImport: () => void }) {
   const intel = useMemo(() => calculateFuturesIntelligence(trades), [trades]);
+  const beh = useMemo(() => analyzeBehavior(trades, journals), [trades, journals]);
   const [dim, setDim] = useState<Dim>("session");
   const [month, setMonth] = useState(new Date());
 
@@ -586,6 +611,8 @@ function InsightsView({ trades, allTrades, range, setRange, onDay, onNew, onImpo
               <Stat label="Avg R" value={signed(intel.avgR, 'R')} cls={tone(intel.avgR)} />
               <Stat label="Max drawdown" value={`-$${intel.maxDrawdown.toLocaleString(undefined, { maximumFractionDigits: 0 })}`} />
               <Stat label="Best day" value={money(bestDay, 0)} />
+              <Stat label="Per trade" value={money(intel.expectancy, 0)} cls={tone(intel.expectancy)} />
+              <Stat label="Streak" value={intel.streaks.currentStreak === 0 ? '—' : `${Math.abs(intel.streaks.currentStreak)} ${intel.streaks.currentStreak > 0 ? 'win' : 'loss'}${Math.abs(intel.streaks.currentStreak) === 1 ? '' : (intel.streaks.currentStreak > 0 ? 's' : 'es')}`} cls={tone(intel.streaks.currentStreak)} />
             </div>
           </div>
           <div className="h-[220px]">
@@ -628,14 +655,127 @@ function InsightsView({ trades, allTrades, range, setRange, onDay, onNew, onImpo
         </Rise>
       </div>
 
+      {/* Score + habits */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <Rise i={3} className="ink-card ink-hero p-6">
+          <div className="flex items-center justify-between"><h3 className="text-[15px]">Trader score</h3><span className="ink-chip">{beh.scoreLabel}</span></div>
+          <div className="flex items-center gap-5 mt-5">
+            <ScoreRing value={beh.score} />
+            <p className="text-[13px] ink-t3 leading-snug">One number for how you're trading, built from four things you control.</p>
+          </div>
+          <div className="space-y-3.5 mt-6">
+            {beh.scoreParts.map((p, i) => (
+              <div key={p.label}>
+                <div className="flex items-baseline justify-between text-[12px]"><span style={{ fontWeight: 500 }}>{p.label}</span><span className="ink-t3 ink-tnum">{p.note}</span></div>
+                <div className="ink-track mt-1.5"><motion.div className="h-full rounded-full" style={{ background: p.score >= 60 ? 'var(--i-up)' : p.score >= 40 ? 'var(--i-warn)' : 'var(--i-down)' }} initial={{ width: 0 }} animate={{ width: `${Math.max(3, p.score)}%` }} transition={{ duration: 0.7, delay: 0.2 + i * 0.06, ease: EASE }} /></div>
+              </div>
+            ))}
+          </div>
+        </Rise>
+
+        <Rise i={4} className="ink-card p-6 lg:col-span-2">
+          <div className="flex items-baseline gap-2 mb-1"><h3 className="text-[15px]">Your habits</h3><span className="text-[12px] ink-t3">how you behave, not what you trade</span></div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8">
+            <Versus title="After a loss, do you trade worse?" a={beh.afterLoss} b={beh.afterWin} verdict={beh.afterLoss.trades && beh.afterWin.trades ? (beh.afterLoss.avg < beh.afterWin.avg ? 'Yes. Slow down after a losing trade.' : 'No. You stay level after losses.') : null} />
+            <Versus title="Does following your plan pay?" a={beh.onPlan} b={beh.offPlan} unit="day" verdict={beh.onPlan && beh.offPlan ? (beh.onPlan.avg > beh.offPlan.avg ? 'Yes. Planned days earn more.' : 'Not yet. Off-plan days are doing better, so check the plan.') : null} empty="Mark days as on or off plan in the Journal to see this." />
+            <Versus title="Do you trade better with size on?" a={beh.bigSize} b={beh.smallSize} verdict={beh.bigSize && beh.smallSize ? (beh.bigSize.avg < beh.smallSize.avg ? 'No. Bigger size is losing more per trade.' : 'Yes. Bigger size is paying.') : null} empty="Needs trades at different sizes." />
+            <Versus title="Do you trade with your morning bias?" a={beh.withBias} b={beh.againstBias} verdict={beh.withBias && beh.againstBias ? (beh.withBias.avg >= beh.againstBias.avg ? 'Trades with your bias do better.' : 'Trades against your bias do better. Your read may be off.') : null} empty="Set a bias in the Journal plan to see this." />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5 pt-5 mt-1 border-t" style={{ borderColor: 'var(--i-line)' }}>
+            <div>
+              <div className="text-[13px]" style={{ fontWeight: 500 }}>Which trade of the day makes money?</div>
+              <div className="flex items-end gap-2 h-[74px] mt-3">
+                {(() => { const mx = Math.max(1, ...beh.byTradeNumber.map(x => Math.abs(x.avg))); return beh.byTradeNumber.map((x, i) => (
+                  <div key={x.label} className="flex-1 flex flex-col items-center justify-end h-full gap-1" title={`${x.trades} trades · ${x.winRate}% win`}>
+                    <span className={`text-[10px] ink-tnum ${tone(x.avg)}`}>{money(x.avg, 0)}</span>
+                    <motion.span className="w-full rounded-[5px]" style={{ background: x.avg >= 0 ? 'var(--i-up)' : 'var(--i-down)', opacity: 0.85 }} initial={{ height: 0 }} animate={{ height: Math.max(3, (Math.abs(x.avg) / mx) * 40) }} transition={{ duration: 0.6, delay: 0.25 + i * 0.05, ease: EASE }} />
+                    <span className="ink-label">{x.label}</span>
+                  </div>
+                )); })()}
+              </div>
+              <p className="text-[12px] ink-t3 mt-2.5">{beh.bestStopAfter ? `Average per trade. You'd keep more by stopping after ${beh.bestStopAfter}.` : 'Average per trade, by order in the day.'}</p>
+            </div>
+            <div>
+              <div className="text-[13px]" style={{ fontWeight: 500 }}>How long do you hold?</div>
+              {beh.holdWinMin != null && beh.holdLossMin != null ? (() => { const mx = Math.max(beh.holdWinMin!, beh.holdLossMin!, 1); return (
+                <>
+                  <div className="space-y-2.5 mt-4">
+                    {([['Winners', beh.holdWinMin!, 'var(--i-up)'], ['Losers', beh.holdLossMin!, 'var(--i-down)']] as const).map(([l, v, c]) => (
+                      <div key={l} className="grid grid-cols-[58px_1fr_52px] items-center gap-2.5 text-[12px]">
+                        <span className="ink-t2">{l}</span>
+                        <div className="ink-track"><motion.div className="h-full rounded-full" style={{ background: c }} initial={{ width: 0 }} animate={{ width: `${(v / mx) * 100}%` }} transition={{ duration: 0.6, delay: 0.3, ease: EASE }} /></div>
+                        <span className="text-right ink-tnum">{fmtDuration(v)}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-[12px] ink-t3 mt-3">{beh.holdLossMin! > beh.holdWinMin! * 1.2 ? 'You sit in losers longer than winners. Cut sooner.' : beh.holdWinMin! > beh.holdLossMin! * 1.2 ? 'You cut losers fast and let winners run. Keep it.' : 'Winners and losers are held about the same.'}</p>
+                </>
+              ); })() : <p className="text-[12px] ink-t3 mt-3">Add exit times to see this.</p>}
+            </div>
+          </div>
+        </Rise>
+      </div>
+
       {/* Findings */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <FindingCard i={3} label="What's working" icon={<ArrowUpRight className="w-3.5 h-3.5 ink-up" />} items={working} empty="Log a few more trades with a session and setup, and your strengths will show up here." />
-        <FindingCard i={4} label="What's costing you" icon={<ArrowDownRight className="w-3.5 h-3.5 ink-down" />} items={costing} empty="Nothing is standing out as a leak yet. Tag mistakes on losing trades to see what they cost." />
+        <FindingCard i={5} label="What's working" icon={<ArrowUpRight className="w-3.5 h-3.5 ink-up" />} items={working} empty="Log a few more trades with a session and setup, and your strengths will show up here." />
+        <FindingCard i={6} label="What's costing you" icon={<ArrowDownRight className="w-3.5 h-3.5 ink-down" />} items={costing} empty="Nothing is standing out as a leak yet. Tag mistakes on losing trades to see what they cost." />
+      </div>
+
+      {/* What-if · R spread · Mistakes */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <Rise i={7} className="ink-card p-6">
+          <h3 className="text-[15px]">What if</h3>
+          <p className="text-[12px] ink-t3 mt-1">Your result of {money(intel.netPnl, 0)} with one habit removed.</p>
+          {beh.whatIfs.length === 0 ? <p className="text-[13px] ink-t3 mt-5">No single habit would have changed your result much. Tag mistakes and stops to sharpen this.</p> : (
+            <div className="mt-2">
+              {beh.whatIfs.map((w, i) => (
+                <div key={w.label} className="py-3.5 border-b last:border-b-0" style={{ borderColor: 'var(--i-line)' }}>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="text-[13px]" style={{ fontWeight: 500 }}>{w.label}</span>
+                    <span className="text-[15px] ink-num ink-up shrink-0"><CountUp value={w.delta} format={v => `+$${Math.round(v).toLocaleString()}`} /></span>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-3 mt-0.5 text-[12px] ink-t3"><span>{w.detail}</span><span className="ink-tnum">would be {money(w.result, 0)}</span></div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Rise>
+
+        <Rise i={8} className="ink-card p-6">
+          <h3 className="text-[15px]">Spread of results</h3>
+          <p className="text-[12px] ink-t3 mt-1">How many trades ended at each multiple of risk.</p>
+          {beh.rDist.every(x => x.count === 0) ? <p className="text-[13px] ink-t3 mt-5">Add a stop to your trades to see results in R.</p> : (() => { const mx = Math.max(1, ...beh.rDist.map(x => x.count)); return (
+            <div className="flex items-end gap-1.5 h-[150px] mt-5">
+              {beh.rDist.map((x, i) => (
+                <div key={x.label} className="flex-1 h-full flex flex-col items-center justify-end gap-1.5">
+                  <span className="text-[10px] ink-tnum ink-t3">{x.count || ''}</span>
+                  <motion.span className="w-full rounded-[5px]" style={{ background: x.positive ? 'var(--i-up)' : 'var(--i-down)', opacity: x.count ? 0.85 : 0.2 }} initial={{ height: 0 }} animate={{ height: Math.max(3, (x.count / mx) * 100) }} transition={{ duration: 0.6, delay: 0.2 + i * 0.04, ease: EASE }} />
+                  <span className="ink-label text-center leading-tight" style={{ fontSize: 8.5, letterSpacing: '.02em' }}>{x.label.replace(' to ', '…')}</span>
+                </div>
+              ))}
+            </div>
+          ); })()}
+        </Rise>
+
+        <Rise i={9} className="ink-card p-6">
+          <div className="flex items-center justify-between"><h3 className="text-[15px]">Mistakes</h3>{trades.length > 0 && <span className="ink-chip">{beh.mistakeRate}% of trades</span>}</div>
+          <p className="text-[12px] ink-t3 mt-1">What each one has cost you.</p>
+          {beh.mistakes.length === 0 ? <p className="text-[13px] ink-t3 mt-5">None tagged. Open a losing trade and tag what went wrong to price your mistakes.</p> : (() => { const mx = Math.max(1, ...beh.mistakes.map(m => Math.abs(m.net))); return (
+            <div className="space-y-3.5 mt-5">
+              {beh.mistakes.slice(0, 5).map((m, i) => (
+                <div key={m.key}>
+                  <div className="flex items-baseline justify-between text-[13px]"><span className="truncate" style={{ fontWeight: 500 }}>{m.key} <span className="ink-t3" style={{ fontWeight: 400 }}>×{m.count}</span></span><span className={`ink-num ${tone(m.net)}`}>{money(m.net, 0)}</span></div>
+                  <div className="ink-track mt-1.5"><motion.div className="h-full rounded-full" style={{ background: m.net < 0 ? 'var(--i-down)' : 'var(--i-up)' }} initial={{ width: 0 }} animate={{ width: `${Math.max(3, (Math.abs(m.net) / mx) * 100)}%` }} transition={{ duration: 0.6, delay: 0.2 + i * 0.05, ease: EASE }} /></div>
+                </div>
+              ))}
+            </div>
+          ); })()}
+        </Rise>
       </div>
 
       {/* Breakdown */}
-      <Rise i={5} className="ink-card p-6">
+      <Rise i={10} className="ink-card p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
           <div><h3 className="text-[15px]">Break it down</h3><p className="text-[12px] ink-t3 mt-1">Net P&L by one thing at a time.</p></div>
           <div className="overflow-x-auto no-scrollbar -mx-1 px-1"><Seg value={dim} onChange={v => setDim(v)} options={DIMS} /></div>
@@ -661,6 +801,45 @@ function InsightsView({ trades, allTrades, range, setRange, onDay, onNew, onImpo
           </motion.div>
         </AnimatePresence>
       </Rise>
+    </div>
+  );
+}
+
+function ScoreRing({ value }: { value: number }) {
+  const r = 34; const c = 2 * Math.PI * r;
+  const color = value >= 65 ? 'var(--i-up)' : value >= 45 ? 'var(--i-warn)' : 'var(--i-down)';
+  return (
+    <div className="relative w-[92px] h-[92px] shrink-0">
+      <svg viewBox="0 0 80 80" className="w-full h-full -rotate-90">
+        <circle cx="40" cy="40" r={r} fill="none" stroke="var(--i-chip)" strokeWidth="6" />
+        <motion.circle cx="40" cy="40" r={r} fill="none" stroke={color} strokeWidth="6" strokeLinecap="round" strokeDasharray={c} initial={{ strokeDashoffset: c }} animate={{ strokeDashoffset: c * (1 - value / 100) }} transition={{ duration: 1, delay: 0.2, ease: EASE }} />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center"><span className="text-[26px] ink-num leading-none"><CountUp value={value} format={v => String(Math.round(v))} /></span><span className="ink-label mt-0.5" style={{ fontSize: 8 }}>of 100</span></div>
+    </div>
+  );
+}
+
+/** A yes/no habit question answered by comparing two groups of trades (or days). */
+function Versus({ title, a, b, verdict, unit = 'trade', empty }: { title: string; a: Bucket | null; b: Bucket | null; verdict: string | null; unit?: string; empty?: string }) {
+  const ok = a && b && a.trades > 0 && b.trades > 0;
+  const mx = ok ? Math.max(1, Math.abs(a!.avg), Math.abs(b!.avg)) : 1;
+  return (
+    <div className="py-4">
+      <div className="text-[13px]" style={{ fontWeight: 500 }}>{title}</div>
+      {!ok ? <p className="text-[12px] ink-t3 mt-2">{empty || 'Not enough trades yet.'}</p> : (
+        <>
+          <div className="space-y-2 mt-3">
+            {[a!, b!].map(x => (
+              <div key={x.label} className="grid grid-cols-[104px_1fr_64px] items-center gap-2.5 text-[12px]" title={`${x.trades} ${unit}s · ${x.winRate}% positive`}>
+                <span className="ink-t2 truncate">{x.label}</span>
+                <div className="ink-track"><motion.div className="h-full rounded-full" style={{ background: x.avg >= 0 ? 'var(--i-up)' : 'var(--i-down)' }} initial={{ width: 0 }} animate={{ width: `${Math.max(3, (Math.abs(x.avg) / mx) * 100)}%` }} transition={{ duration: 0.6, delay: 0.25, ease: EASE }} /></div>
+                <span className={`text-right ink-num ${tone(x.avg)}`}>{money(x.avg, 0)}</span>
+              </div>
+            ))}
+          </div>
+          <p className="text-[12px] ink-t3 mt-2.5">{verdict} <span className="ink-t4">Avg per {unit}.</span></p>
+        </>
+      )}
     </div>
   );
 }
