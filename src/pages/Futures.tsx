@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence, MotionConfig } from "motion/react";
-import { Plus, ChevronLeft, ChevronRight, Menu, UploadCloud, Check, Database, Sparkles } from "lucide-react";
+import { Plus, ChevronLeft, ChevronRight, Menu, UploadCloud, Check, Database, Sparkles, Trash2 } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 import { format, eachDayOfInterval, isSameDay, addDays, subDays, startOfWeek, endOfWeek } from "date-fns";
 import "../styles/ink.css";
@@ -78,7 +78,7 @@ export function Futures() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="ink flex flex-col min-h-full">
+      <div className="ink flex flex-col min-h-full -mb-16 pb-16">
         {/* Header */}
         <header className="sticky top-0 z-40 border-b" style={{ borderColor: 'var(--i-line)', background: 'color-mix(in srgb, var(--i-bg) 82%, transparent)', backdropFilter: 'blur(14px)' }}>
           <div className="max-w-[1240px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-3">
@@ -121,7 +121,7 @@ export function Futures() {
           <AnimatePresence mode="wait">
             <motion.div key={view} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.22, ease: EASE }}>
               {view === "journal" && <JournalView trades={trades} journals={dailyJournals} day={selectedDay} setDay={setSelectedDay} onOpen={setDrawerTrade} onNew={openNew} onImport={() => setIsImportOpen(true)} onSave={saveDailyJournal} />}
-              {view === "trades" && <TradesView trades={ranged} loading={loading} range={range} setRange={setRange} onOpen={setDrawerTrade} onNew={openNew} onImport={() => setIsImportOpen(true)} />}
+              {view === "trades" && <TradesView trades={ranged} loading={loading} range={range} setRange={setRange} onOpen={setDrawerTrade} onDelete={deleteTrades} onNew={openNew} onImport={() => setIsImportOpen(true)} />}
               {view === "insights" && (trades.length === 0
                 ? <div className="ink-card"><Empty title="Insights start with your first trades" body="Log or import trades and this page fills in from them." onNew={openNew} onImport={() => setIsImportOpen(true)} /></div>
                 : <InsightsView trades={ranged} allTrades={trades} journals={dailyJournals} range={range} setRange={setRange} onDay={goToDay} />)}
@@ -429,10 +429,21 @@ function ChartTip({ active, payload, label: _l, ...rest }: any) {
 
 /* ───────────────────────── Trades ───────────────────────── */
 
-function TradesView({ trades, loading, range, setRange, onOpen, onNew, onImport }: { trades: FuturesTrade[]; loading: boolean; range: Range; setRange: (r: Range) => void; onOpen: (t: FuturesTrade) => void; onNew: () => void; onImport: () => void }) {
+function TradesView({ trades, loading, range, setRange, onOpen, onDelete, onNew, onImport }: { trades: FuturesTrade[]; loading: boolean; range: Range; setRange: (r: Range) => void; onOpen: (t: FuturesTrade) => void; onDelete: (ids: string[]) => Promise<void>; onNew: () => void; onImport: () => void }) {
   const [symbol, setSymbol] = useState("ALL");
   const [side, setSide] = useState<"ALL" | "LONG" | "SHORT">("ALL");
   const [shownDays, setShownDays] = useState(10);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState(false);
+  const pick = (ids: string[], on?: boolean) => { setConfirming(false); setDeleteError(false); setPicked(prev => { const n = new Set(prev); const add = on ?? !ids.every(i => n.has(i)); ids.forEach(i => (add ? n.add(i) : n.delete(i))); return n; }); };
+  // Drop picks that are no longer in the list (deleted elsewhere or filtered out)
+  useEffect(() => { setPicked(prev => { const ok = new Set(trades.map(t => t.id)); const n = new Set([...prev].filter(i => ok.has(i))); return n.size === prev.size ? prev : n; }); }, [trades]);
+  const removePicked = async () => {
+    setDeleting(true); setDeleteError(false);
+    try { await onDelete([...picked]); setPicked(new Set()); setConfirming(false); } catch { setDeleteError(true); } finally { setDeleting(false); }
+  };
   const symbols = useMemo(() => Array.from(new Set(trades.map(t => t.symbol))).sort(), [trades]);
   useEffect(() => { if (symbol !== "ALL" && !symbols.includes(symbol)) setSymbol("ALL"); }, [symbols, symbol]);
 
@@ -470,21 +481,22 @@ function TradesView({ trades, loading, range, setRange, onOpen, onNew, onImport 
           <Empty title="No trades here yet" body="Log a trade by hand or import your broker's CSV. Everything else on this tab builds from it." onNew={onNew} onImport={onImport} />
         ) : (
           <div>
-            <div className="hidden md:grid grid-cols-[64px_1.3fr_80px_56px_1.5fr_72px_72px_1fr_110px] gap-3 px-6 py-3 ink-label border-b" style={{ borderColor: 'var(--i-line)' }}>
-              <span>Time</span><span>Contract</span><span>Side</span><span className="text-right">Qty</span><span>Entry → Exit</span><span className="text-right">Ticks</span><span className="text-right">R</span><span>Setup</span><span className="text-right">Net P&L</span>
+            <div className="hidden md:grid grid-cols-[18px_56px_1.3fr_80px_56px_1.5fr_72px_72px_1fr_110px] gap-3 px-6 py-3 ink-label border-b" style={{ borderColor: 'var(--i-line)' }}>
+              <Tick on={list.length > 0 && list.every(t => picked.has(t.id))} onClick={() => pick(list.map(t => t.id))} label="Select all" /><span>Time</span><span>Contract</span><span>Side</span><span className="text-right">Qty</span><span>Entry → Exit</span><span className="text-right">Ticks</span><span className="text-right">R</span><span>Setup</span><span className="text-right">Net P&L</span>
             </div>
             {groups.slice(0, shownDays).map(([k, rows]) => {
               const dayNet = rows.reduce((s, t) => s + t.pnl, 0);
               return (
                 <div key={k}>
                   <div className="flex items-center justify-between px-4 sm:px-6 py-2.5 border-b" style={{ background: 'var(--i-raised)', borderColor: 'var(--i-line)' }}>
-                    <span className="text-[12px]" style={{ fontWeight: 500 }}>{format(new Date(k + 'T12:00:00'), 'EEE, MMM d')} <span className="ink-t3" style={{ fontWeight: 400 }}>· {rows.length} trade{rows.length === 1 ? '' : 's'}</span></span>
+                    <span className="text-[12px] flex items-center gap-3" style={{ fontWeight: 500 }}><Tick on={rows.every(t => picked.has(t.id))} onClick={() => pick(rows.map(t => t.id))} label="Select day" /><span>{format(new Date(k + 'T12:00:00'), 'EEE, MMM d')} <span className="ink-t3" style={{ fontWeight: 400 }}>· {rows.length} trade{rows.length === 1 ? '' : 's'}</span></span></span>
                     <span className={`text-[12px] ink-num ${tone(dayNet)}`}>{money(dayNet)}</span>
                   </div>
                   {rows.map(t => (
-                    <div key={t.id} onClick={() => onOpen(t)} className="ink-row border-b last:border-b-0" style={{ borderColor: 'var(--i-line)' }}>
+                    <div key={t.id} onClick={() => onOpen(t)} className="ink-row border-b last:border-b-0" style={{ borderColor: 'var(--i-line)', background: picked.has(t.id) ? 'rgb(var(--i-hi) / .05)' : undefined }}>
                       {/* desktop */}
-                      <div className="hidden md:grid grid-cols-[64px_1.3fr_80px_56px_1.5fr_72px_72px_1fr_110px] gap-3 px-6 py-3 items-center text-[13px]">
+                      <div className="hidden md:grid grid-cols-[18px_56px_1.3fr_80px_56px_1.5fr_72px_72px_1fr_110px] gap-3 px-6 py-3 items-center text-[13px]">
+                        <Tick on={picked.has(t.id)} onClick={() => pick([t.id])} label="Select trade" />
                         <span className="ink-tnum ink-t3">{format(new Date(t.date), 'HH:mm')}</span>
                         <span style={{ fontWeight: 500 }}>{t.symbol}{t.contractMonth && <span className="ink-t4 text-[11px] ml-1.5" style={{ fontWeight: 400 }}>{t.contractMonth}</span>}</span>
                         <span><SideChip direction={t.direction} /></span>
@@ -497,6 +509,7 @@ function TradesView({ trades, loading, range, setRange, onOpen, onNew, onImport 
                       </div>
                       {/* mobile */}
                       <div className="md:hidden flex items-center gap-3 px-4 py-3">
+                        <Tick on={picked.has(t.id)} onClick={() => pick([t.id])} label="Select trade" />
                         <span className="text-[12px] ink-tnum ink-t3 w-10 shrink-0">{format(new Date(t.date), 'HH:mm')}</span>
                         <span className="min-w-0 flex-1">
                           <span className="block text-[13px]" style={{ fontWeight: 500 }}>{t.direction === 'LONG' ? 'Long' : 'Short'} {t.symbol} <span className="ink-t3">×{t.contracts}</span></span>
@@ -520,6 +533,37 @@ function TradesView({ trades, loading, range, setRange, onOpen, onNew, onImport 
           </div>
         )}
       </Rise>
+
+      {/* Selection bar */}
+      <AnimatePresence>
+        {picked.size > 0 && (
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 20 }} transition={{ duration: 0.28, ease: EASE }} className="fixed bottom-6 left-0 right-0 z-50 flex justify-center px-4 pointer-events-none">
+            <div className="ink-overlay pointer-events-auto flex items-center gap-3 pl-4 pr-2 py-2" style={{ borderRadius: 14 }}>
+              <span className="text-[13px]">{deleteError ? <span className="ink-down">Couldn't delete. Try again.</span> : confirming ? <>Delete {picked.size} trade{picked.size === 1 ? '' : 's'} for good?</> : <><span className="ink-num">{picked.size}</span> selected</>}</span>
+              {confirming ? (
+                <>
+                  <button className="ink-btn-ghost ink-btn-sm" onClick={() => setConfirming(false)} disabled={deleting}>Cancel</button>
+                  <button className="ink-btn ink-btn-sm" style={{ background: 'var(--i-down)', color: '#fff' }} onClick={removePicked} disabled={deleting}>{deleting ? 'Deleting…' : 'Yes, delete'}</button>
+                </>
+              ) : (
+                <>
+                  <button className="ink-btn-ghost ink-btn-sm" onClick={() => setPicked(new Set())}>Clear</button>
+                  <button className="ink-btn-ghost ink-btn-sm" style={{ color: 'var(--i-down)', borderColor: 'color-mix(in srgb, var(--i-down) 45%, transparent)' }} onClick={() => setConfirming(true)}><Trash2 className="w-3 h-3" /> Delete</button>
+                </>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
+  );
+}
+
+function Tick({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
+  return (
+    <button type="button" role="checkbox" aria-checked={on} aria-label={label} onClick={e => { e.stopPropagation(); onClick(); }} className="w-[18px] h-[18px] shrink-0 rounded-[5px] inline-flex items-center justify-center cursor-pointer transition-colors"
+      style={{ background: on ? 'var(--i-cta)' : 'transparent', border: `1px solid ${on ? 'transparent' : 'var(--i-line-2)'}`, color: 'var(--i-cta-tx)' }}>
+      {on && <Check className="w-3 h-3" strokeWidth={3} />}
+    </button>
   );
 }
