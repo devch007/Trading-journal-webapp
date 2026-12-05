@@ -1,7 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence, MotionConfig } from "motion/react";
 import { Plus, ChevronLeft, ChevronRight, Menu, UploadCloud, Check, Database, Sparkles, Trash2 } from "lucide-react";
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 import { format, eachDayOfInterval, isSameDay, addDays, subDays, startOfWeek, endOfWeek } from "date-fns";
 import "../styles/ink.css";
 import { ThemeToggle } from "../components/ThemeToggle";
@@ -15,6 +14,7 @@ import { coachDay } from "../lib/futuresInsights";
 import { findFeeFixes, hasLegacyFees, FEE_PLANS, type FeePlan } from "../lib/futuresImport";
 import { getContractSpec } from "../constants/futuresContracts";
 import type { FuturesTrade, FuturesDailyJournal } from "../types/database";
+import { EquityChart } from "../components/futures/EquityChart";
 import { InsightsView } from "../components/futures/InsightsView";
 import { BehaviourView } from "../components/futures/BehaviourView";
 import { TagsView } from "../components/futures/TagsView";
@@ -27,6 +27,7 @@ type Intel = ReturnType<typeof calculateFuturesIntelligence>;
 const dayKey = (d: Date | string) => format(typeof d === 'string' ? new Date(d) : d, 'yyyy-MM-dd');
 const RANGES = [["7D", "7D"], ["30D", "30D"], ["90D", "90D"], ["ALL", "All"]] as const;
 const VIEWS = [["journal", "Journal"], ["trades", "Trades"], ["insights", "Insights"], ["behaviour", "Behaviour"], ["tags", "Tags"]] as const;
+const DAY_CHART_H = 190;
 const MOODS = ['😎', '🧘', '🎯', '🤔', '😤', '😰'];
 
 export function Futures() {
@@ -336,17 +337,8 @@ function JournalView({ trades, journals, day, setDay, onOpen, onNew, onImport, o
               </div>
             )}
           </div>
-          <div className="h-[130px] md:h-auto md:min-h-[150px] relative">
-            {spark.length > 1 && (
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={spark} margin={{ top: 16, right: 0, bottom: 0, left: 0 }}>
-                  <defs><linearGradient id="daySpark" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" style={{ stopColor: 'var(--i-tx)', stopOpacity: 0.16 }} /><stop offset="100%" style={{ stopColor: 'var(--i-tx)', stopOpacity: 0 }} /></linearGradient></defs>
-                  <ReferenceLine y={0} stroke="var(--i-line-2)" strokeDasharray="3 4" />
-                  <Tooltip cursor={{ stroke: 'var(--i-line-2)' }} content={<ChartTip label="Running P&L" />} />
-                  <Area type="monotone" dataKey="eq" stroke="var(--i-tx)" strokeWidth={1.75} fill="url(#daySpark)" animationDuration={700} />
-                </AreaChart>
-              </ResponsiveContainer>
-            )}
+          <div className="relative" style={{ height: DAY_CHART_H }}>
+            {spark.length > 1 && <div className="absolute inset-0"><EquityChart data={spark.map(p => ({ label: p.t, eq: p.eq }))} height={DAY_CHART_H} compact valueLabel="Running P&L" /></div>}
           </div>
         </div>
         {coach.length > 0 && (
@@ -443,18 +435,6 @@ function SaveHint({ state }: { state: 'idle' | 'saving' | 'saved' | 'error' }) {
         </motion.span>
       )}
     </AnimatePresence>
-  );
-}
-
-function ChartTip({ active, payload, label: _l, ...rest }: any) {
-  if (!active || !payload?.length) return null;
-  const p = payload[0];
-  const title = (rest as any).label ?? '';
-  return (
-    <div className="ink-overlay px-3 py-2" style={{ borderRadius: 10 }}>
-      <div className="text-[10px] ink-t3 ink-mono uppercase tracking-wider">{p.payload.t || p.payload.label || title}</div>
-      <div className={`text-[13px] ink-num ${tone(Number(p.value))}`}>{money(Number(p.value))}</div>
-    </div>
   );
 }
 

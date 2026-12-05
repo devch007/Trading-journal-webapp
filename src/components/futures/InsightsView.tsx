@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis } from "recharts";
+import { ResponsiveContainer, RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis } from "recharts";
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, addMonths, subMonths, getDay, startOfWeek, endOfWeek } from "date-fns";
 import type { FuturesTrade, FuturesDailyJournal } from "../../types/database";
 import { calculateFuturesIntelligence, groupIntelligence } from "../../lib/futuresMath";
 import { analyzeBehavior, tradesByDay, type Bucket } from "../../lib/futuresInsights";
 import { EASE, money, tone, signed, fmtDuration, Rise, CountUp, Seg } from "./ui";
+import { EquityChart } from "./EquityChart";
 
 type Range = "7D" | "30D" | "90D" | "ALL";
 const RANGES = [["7D", "7D"], ["30D", "30D"], ["90D", "90D"], ["ALL", "All"]] as const;
@@ -99,12 +100,6 @@ const Key = ({ color, label, value }: { color: string; label: string; value: str
   <div className="flex items-center justify-between gap-3 text-[12.5px]"><span className="inline-flex items-center gap-2 ink-t2"><i className="w-2 h-2 rounded-full" style={{ background: color }} />{label}</span><span className="ink-num">{value}</span></div>
 );
 
-function Tip({ active, payload }: any) {
-  if (!active || !payload?.length) return null;
-  const p = payload[0];
-  return <div className="ink-overlay px-3 py-2" style={{ borderRadius: 10 }}><div className="ink-label" style={{ fontSize: 9 }}>{p.payload.label}</div><div className={`text-[13px] ink-num ${tone(Number(p.value))}`}>{money(Number(p.value))}</div></div>;
-}
-
 function Kpi({ label, value, cls }: { label: string; value: string; cls?: string }) {
   return <div className="ink-well px-3 py-2.5 min-w-[88px]"><div className="text-[11px] ink-t3">{label}</div><div className={`text-[15px] ink-num mt-0.5 ${cls || ''}`}>{value}</div></div>;
 }
@@ -184,18 +179,7 @@ export function InsightsView({ trades, allTrades, journals, range, setRange, onD
               <Kpi label="Streak" value={streak === 0 ? '—' : `${Math.abs(streak)} ${streak > 0 ? 'W' : 'L'}`} cls={tone(streak)} />
             </div>
           </div>
-          <div className="h-[230px] mt-2">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={equity} margin={{ top: 16, right: 0, bottom: 0, left: 0 }}>
-                <defs><linearGradient id="eqFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" style={{ stopColor: 'var(--i-tx)', stopOpacity: 0.16 }} /><stop offset="100%" style={{ stopColor: 'var(--i-tx)', stopOpacity: 0 }} /></linearGradient></defs>
-                <XAxis dataKey="label" hide />
-                <YAxis orientation="right" mirror axisLine={false} tickLine={false} tickCount={4} width={48} tick={{ fill: 'var(--i-tx-4)', fontSize: 10 }} tickFormatter={short} domain={[(min: number) => Math.min(0, min), (max: number) => Math.max(0, max)]} />
-                <ReferenceLine y={0} stroke="var(--i-line-2)" strokeDasharray="3 4" />
-                <Tooltip cursor={{ stroke: 'var(--i-line-2)' }} content={<Tip />} />
-                <Area type={equity.length > 12 ? 'monotone' : 'linear'} dataKey="eq" stroke="var(--i-tx)" strokeWidth={1.75} fill="url(#eqFill)" animationDuration={900} dot={equity.length <= 12 ? { r: 2.5, fill: 'var(--i-tx)', strokeWidth: 0 } : false} />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+          <div className="mt-3"><EquityChart data={equity} height={250} /></div>
         </Rise>
 
         <Card i={2} title={format(month, 'MMMM yyyy')} right={<div className="flex items-center gap-1"><span className={`ink-num mr-1 ${tone(monthNet)}`}>{monthNet ? money(monthNet, 0) : ''}</span><button className="ink-icon-btn" onClick={() => setMonth(subMonths(month, 1))} aria-label="Previous month"><ChevronLeft className="w-4 h-4" /></button><button className="ink-icon-btn" onClick={() => setMonth(addMonths(month, 1))} aria-label="Next month"><ChevronRight className="w-4 h-4" /></button></div>}>
