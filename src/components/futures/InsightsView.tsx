@@ -111,6 +111,8 @@ export function InsightsView({ trades, allTrades, journals, range, setRange, onD
   const beh = useMemo(() => analyzeBehavior(trades, journals), [trades, journals]);
   const [dim, setDim] = useState<Dim>("session");
   const [month, setMonth] = useState(new Date());
+  const [hoverEq, setHoverEq] = useState<{ label: string; eq: number } | null>(null);
+  const shownEq = hoverEq ? hoverEq.eq : intel.netPnl;
 
   const equity = useMemo(() => {
     let eq = 0;
@@ -168,8 +170,8 @@ export function InsightsView({ trades, allTrades, journals, range, setRange, onD
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <Rise i={1} className="ink-card ink-hero lg:col-span-2 overflow-hidden">
           <div className="p-5 sm:p-6 pb-0">
-            <div className="flex items-baseline justify-between"><h3 className="text-[14px]">Equity</h3><span className="text-[12px] ink-t3 ink-tnum">{intel.totalTrades} trades</span></div>
-            <div className={`text-[38px] ink-num leading-none mt-3 ${tone(intel.netPnl)}`}><CountUp value={intel.netPnl} format={v => money(v)} /></div>
+            <div className="flex items-baseline justify-between"><h3 className="text-[14px]">Equity</h3><span className="text-[12px] ink-t3 ink-tnum">{hoverEq ? hoverEq.label : `${intel.totalTrades} trades`}</span></div>
+            <div className={`text-[38px] ink-num leading-none mt-3 transition-colors duration-300 ${tone(shownEq)}`}><CountUp value={shownEq} format={v => money(v)} duration={hoverEq ? 0.35 : 0.6} /></div>
             <div className="flex flex-wrap gap-2 mt-4">
               <Kpi label="Win rate" value={`${intel.winRate}%`} />
               <Kpi label="Profit factor" value={intel.profitFactorFormatted} />
@@ -179,7 +181,7 @@ export function InsightsView({ trades, allTrades, journals, range, setRange, onD
               <Kpi label="Streak" value={streak === 0 ? '—' : `${Math.abs(streak)} ${streak > 0 ? 'W' : 'L'}`} cls={tone(streak)} />
             </div>
           </div>
-          <div className="mt-3"><EquityChart data={equity} height={250} /></div>
+          <div className="mt-3"><EquityChart data={equity} height={250} onHover={setHoverEq} /></div>
         </Rise>
 
         <Card i={2} title={format(month, 'MMMM yyyy')} right={<div className="flex items-center gap-1"><span className={`ink-num mr-1 ${tone(monthNet)}`}>{monthNet ? money(monthNet, 0) : ''}</span><button className="ink-icon-btn" onClick={() => setMonth(subMonths(month, 1))} aria-label="Previous month"><ChevronLeft className="w-4 h-4" /></button><button className="ink-icon-btn" onClick={() => setMonth(addMonths(month, 1))} aria-label="Next month"><ChevronRight className="w-4 h-4" /></button></div>}>

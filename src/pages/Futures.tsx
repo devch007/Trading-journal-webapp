@@ -274,6 +274,8 @@ function JournalView({ trades, journals, day, setDay, onOpen, onNew, onImport, o
   }, [dayTrades]);
 
   const hasTrades = dayTrades.length > 0;
+  const [hoverEq, setHoverEq] = useState<number | null>(null);
+  const shownNet = hoverEq ?? intel.netPnl;
   const coach = useMemo(() => coachDay(dayTrades, trades, isToday), [dayTrades, trades, isToday]);
   const dayMistakes = dayTrades.reduce((n, t) => n + (t.mistakes?.length || 0), 0);
   const grade = hasTrades ? gradeTradingDay({ pnl: intel.netPnl, trades: dayTrades.length, mistakes: dayMistakes, planFollowed: form.planFollowed ?? null }) : null;
@@ -319,8 +321,8 @@ function JournalView({ trades, journals, day, setDay, onOpen, onNew, onImport, o
               {form.planFollowed === true && <span className="ink-chip ink-chip-up">On plan</span>}
               {form.planFollowed === false && <span className="ink-chip ink-chip-down">Off plan</span>}
             </div>
-            <div className={`text-[44px] sm:text-[56px] ink-num leading-none mt-3 ${hasTrades ? tone(intel.netPnl) : 'ink-t4'}`}>
-              {hasTrades ? <CountUp value={intel.netPnl} format={v => money(v)} /> : '$0.00'}
+            <div className={`text-[44px] sm:text-[56px] ink-num leading-none mt-3 transition-colors duration-300 ${hasTrades ? tone(shownNet) : 'ink-t4'}`}>
+              {hasTrades ? <CountUp value={shownNet} format={v => money(v)} duration={hoverEq != null ? 0.35 : 0.6} /> : '$0.00'}
             </div>
             <p className="text-[13px] ink-t3 mt-3">
               {hasTrades
@@ -338,7 +340,7 @@ function JournalView({ trades, journals, day, setDay, onOpen, onNew, onImport, o
             )}
           </div>
           <div className="relative" style={{ height: DAY_CHART_H }}>
-            {spark.length > 1 && <div className="absolute inset-0"><EquityChart data={spark.map(p => ({ label: p.t, eq: p.eq }))} height={DAY_CHART_H} compact valueLabel="Running P&L" /></div>}
+            {spark.length > 1 && <div className="absolute inset-0"><EquityChart data={spark.map(p => ({ label: p.t, eq: p.eq }))} height={DAY_CHART_H} compact valueLabel="Running P&L" onHover={p => setHoverEq(p ? p.eq : null)} /></div>}
           </div>
         </div>
         {coach.length > 0 && (

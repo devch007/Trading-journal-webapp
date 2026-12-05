@@ -3,7 +3,7 @@
   .ink {
     --i-bg: #ededed; --i-panel: #ffffff; --i-raised: #fafafa; --i-chip: #f0f0f0; --i-overlay: #ffffff;
     --i-tx: #111111; --i-tx-2: #525252; --i-tx-3: #6b6b6b; --i-tx-4: #a3a3a3;
-    --i-up: #3d7353; --i-down: #ad4d3c; --i-warn: #96591a;
+    --i-up: #0e9f6e; --i-down: #d64545; --i-warn: #96591a;
     --i-cta: #111111; --i-cta-tx: #fafafa; --i-hi: 17 17 17;
     --i-line: rgb(var(--i-hi) / .08); --i-line-2: rgb(var(--i-hi) / .18);
     --i-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 4px 16px rgb(0 0 0 / .05);
@@ -15,7 +15,7 @@
   .dark .ink {
     --i-bg: #050505; --i-panel: #0d0d0d; --i-raised: #141414; --i-chip: #1a1a1a; --i-overlay: #111111;
     --i-tx: #ededed; --i-tx-2: #a3a3a3; --i-tx-3: #8a8a8a; --i-tx-4: #525252;
-    --i-up: #a8d4b6; --i-down: #d98b80; --i-warn: #d9a77a;
+    --i-up: #34e2a0; --i-down: #ff7a70; --i-warn: #d9a77a;
     --i-cta: #ededed; --i-cta-tx: #0a0a0a; --i-hi: 255 255 255;
     --i-line: rgb(var(--i-hi) / .07); --i-line-2: rgb(var(--i-hi) / .18);
     --i-shadow: 0 1px 0 rgb(255 255 255 / .03) inset, 0 12px 40px rgb(0 0 0 / .45);

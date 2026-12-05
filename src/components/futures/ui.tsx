@@ -26,11 +26,11 @@ export function Rise({ i = 0, className, children }: { i?: number; className?: s
 }
 
 /** Animated number that eases to its new value */
-export function CountUp({ value, format }: { value: number; format: (v: number) => string }) {
+export function CountUp({ value, format, duration = 0.6 }: { value: number; format: (v: number) => string; duration?: number }) {
   const ref = useRef<HTMLSpanElement>(null);
   const prev = useRef(0);
   useEffect(() => {
-    const controls = animate(prev.current, value, { duration: 0.6, ease: EASE, onUpdate: v => { if (ref.current) ref.current.textContent = format(v); } });
+    const controls = animate(prev.current, value, { duration, ease: EASE, onUpdate: v => { if (ref.current) ref.current.textContent = format(v); } });
     prev.current = value;
     return () => controls.stop();
     // eslint-disable-next-line react-hooks/exhaustive-deps
