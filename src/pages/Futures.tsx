@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence, MotionConfig } from "motion/react";
-import { Plus, ChevronLeft, ChevronRight, Menu, UploadCloud, Check, Database, Sparkles, Trash2 } from "lucide-react";
+import { Plus, ChevronLeft, ChevronRight, Menu, UploadCloud, Check, Database, Sparkles, Trash2, Search } from "lucide-react";
 import { format, eachDayOfInterval, isSameDay, addDays, subDays, startOfWeek, endOfWeek } from "date-fns";
 import "../styles/ink.css";
 import { ThemeToggle } from "../components/ThemeToggle";
@@ -20,7 +20,7 @@ import { EquityChart } from "../components/futures/EquityChart";
 import { InsightsView } from "../components/futures/InsightsView";
 import { BehaviourView } from "../components/futures/BehaviourView";
 import { TagsView } from "../components/futures/TagsView";
-import { EASE, money, tone, signed, fmtDuration, Rise, CountUp, Seg, Field, SideChip } from "../components/futures/ui";
+import { EASE, money, tone, signed, fmtDuration, Rise, CountUp, Seg, Field, SideChip, grad } from "../components/futures/ui";
 
 type View = "journal" | "trades" | "insights" | "behaviour" | "tags";
 type Range = "7D" | "30D" | "90D" | "ALL";
@@ -511,8 +511,23 @@ function TradesView({ trades, loading, range, setRange, onOpen, onDelete, accoun
   const symbols = useMemo(() => Array.from(new Set(trades.map(t => t.symbol))).sort(), [trades]);
   useEffect(() => { if (symbol !== "ALL" && !symbols.includes(symbol)) setSymbol("ALL"); }, [symbols, symbol]);
 
-  const list = useMemo(() => trades.filter(t => (symbol === "ALL" || t.symbol === symbol) && (side === "ALL" || t.direction === side)), [trades, symbol, side]);
-  const net = list.reduce((s, t) => s + t.pnl, 0);
+  const [q, setQ] = useState("");
+  const list = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return trades.filter(t => (symbol === "ALL" || t.symbol === symbol) && (side === "ALL" || t.direction === side)
+      && (!s || [t.symbol, t.setup, t.strategy, t.session, t.notes, ...(t.tags || []), ...(t.mistakes || [])].some(x => x && String(x).toLowerCase().includes(s))));
+  }, [trades, symbol, side, q]);
+  const intel = useMemo(() => calculateFuturesIntelligence(list), [list]);
+  const net = intel.netPnl;
+  const maxAbs = useMemo(() => Math.max(1, ...list.map(t => Math.abs(t.pnl))), [list]);
+  const COLS = "grid-cols-[18px_64px_1.25fr_1.35fr_64px_64px_1.5fr_150px]";
+  const summary: { label: string; value: React.ReactNode; sub?: string; cls?: string }[] = [
+    { label: 'Net P&L', value: <CountUp value={net} format={v => money(v)} />, sub: `${list.length} trade${list.length === 1 ? '' : 's'} · after fees`, cls: tone(net) },
+    { label: 'Win rate', value: `${Math.round(intel.winRate)}%`, sub: `${intel.wins} won · ${intel.losses} lost` },
+    { label: 'Profit factor', value: intel.losses ? intel.profitFactorFormatted : intel.wins ? '∞' : '—', sub: 'won ÷ lost' },
+    { label: 'Avg win / loss', value: <><span className="ink-up">{money(intel.avgWin, 0)}</span><span className="ink-t4"> / </span><span className="ink-down">{intel.avgLoss ? money(-Math.abs(intel.avgLoss), 0) : '$0'}</span></>, sub: intel.avgLoss > 0 ? `${(intel.avgWin / intel.avgLoss).toFixed(2)}× payoff` : undefined },
+    { label: 'Best / worst', value: <><span className="ink-up">{money(intel.largestWin, 0)}</span><span className="ink-t4"> / </span><span className="ink-down">{intel.largestLoss ? money(-Math.abs(intel.largestLoss), 0) : '$0'}</span></> },
+  ];
   const groups = useMemo(() => {
     const m = new Map<string, FuturesTrade[]>();
     list.forEach(t => { const k = dayKey(t.date); if (!m.has(k)) m.set(k, []); m.get(k)!.push(t); });
@@ -522,10 +537,7 @@ function TradesView({ trades, loading, range, setRange, onOpen, onDelete, accoun
   return (
     <div className="space-y-5">
       <Rise className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div>
-          <h2 className="text-[30px] sm:text-[40px] ink-grad leading-none">Trades</h2>
-          <p className="text-[13px] ink-t3 mt-2.5">{list.length} trade{list.length === 1 ? '' : 's'} · net <span className={`ink-num ${tone(net)}`}>{money(net)}</span> after fees</p>
-        </div>
+        <h2 className="text-[30px] sm:text-[40px] leading-none"><span className="ink-grad">Every trade,</span><br /><span className="ink-t3">day by day.</span></h2>
         <div className="flex items-center gap-2 flex-wrap">
           <span className="inline-flex items-center gap-2 text-[12px] ink-t3" title="Fees subtracted from imported trades">Fees <Seg value={feePlan || 'none'} onChange={v => onFeePlan(v)} options={(Object.keys(FEE_PLANS) as FeePlan[]).map(k => [k, k === 'none' ? 'None' : FEE_PLANS[k].label] as const)} /></span>
           <Seg value={side} onChange={v => setSide(v)} options={[["ALL", "All"], ["LONG", "Long"], ["SHORT", "Short"]] as const} />
@@ -533,71 +545,116 @@ function TradesView({ trades, loading, range, setRange, onOpen, onDelete, accoun
         </div>
       </Rise>
 
-      {symbols.length > 1 && (
-        <Rise i={1} className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {["ALL", ...symbols].map(s => <button key={s} className={`ink-chip ${symbol === s ? 'ink-chip-on' : ''}`} style={{ padding: '5px 11px', fontSize: 12 }} onClick={() => setSymbol(s)}>{s === "ALL" ? "All contracts" : s}</button>)}
+      {/* Summary */}
+      {trades.length > 0 && (
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
+          {summary.map((x, i) => (
+            <Rise key={x.label} i={1 + i * 0.5} className={`ink-card px-4 py-3.5 min-w-0 ${i === 0 ? `ink-hero col-span-2 md:col-span-1 ${net >= 0 ? 'ink-hero-up' : 'ink-hero-down'} overflow-hidden` : ''}`}>
+              <div className="ink-label">{x.label}</div>
+              <div className={`${i === 0 ? 'text-[26px]' : 'text-[15px] sm:text-[19px]'} ink-num leading-tight mt-1.5 truncate ${x.cls || ''}`}>{x.value}</div>
+              {x.sub && <div className="text-[11px] ink-t3 ink-tnum mt-1 truncate">{x.sub}</div>}
+            </Rise>
+          ))}
+        </div>
+      )}
+
+      {/* Filters */}
+      {trades.length > 0 && (
+        <Rise i={3} className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <label className="relative shrink-0"><Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ink-t3" /><input className="ink-input" style={{ paddingLeft: 32, borderRadius: 99 }} placeholder="Search symbol, setup or tag" value={q} onChange={e => setQ(e.target.value)} aria-label="Search trades" /></label>
+          {symbols.length > 1 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {["ALL", ...symbols].map(s => <button key={s} className={`ink-chip ${symbol === s ? 'ink-chip-on' : ''}`} style={{ padding: '6px 12px', fontSize: 12, borderRadius: 99 }} onClick={() => setSymbol(s)}>{s === "ALL" ? "All contracts" : s}</button>)}
+            </div>
+          )}
+          <span className="flex-1" />
+          {list.length > 0 && <button className="text-[12px] ink-t3 inline-flex items-center gap-2 cursor-pointer shrink-0" onClick={() => pick(list.map(t => t.id))}><Tick on={list.every(t => picked.has(t.id))} onClick={() => pick(list.map(t => t.id))} label="Select all" /> Select all</button>}
         </Rise>
       )}
 
-      <Rise i={2} className="ink-card overflow-hidden">
-        {loading ? (
-          <div className="p-5 space-y-2.5">{Array.from({ length: 6 }).map((_, i) => <div key={i} className="ink-skel h-11" />)}</div>
-        ) : list.length === 0 ? (
-          <Empty title="No trades here yet" body="Log a trade by hand or import your broker's CSV. Everything else on this tab builds from it." onNew={onNew} onImport={onImport} />
-        ) : (
-          <div>
-            <div className="hidden md:grid grid-cols-[18px_56px_1.3fr_80px_56px_1.5fr_72px_72px_1fr_110px] gap-3 px-6 py-3 ink-label border-b" style={{ borderColor: 'var(--i-line)' }}>
-              <Tick on={list.length > 0 && list.every(t => picked.has(t.id))} onClick={() => pick(list.map(t => t.id))} label="Select all" /><span>Time</span><span>Contract</span><span>Side</span><span className="text-right">Qty</span><span>Entry → Exit</span><span className="text-right">Ticks</span><span className="text-right">R</span><span>Setup</span><span className="text-right">Net P&L</span>
-            </div>
-            {groups.slice(0, shownDays).map(([k, rows]) => {
-              const dayNet = rows.reduce((s, t) => s + t.pnl, 0);
-              return (
-                <div key={k}>
-                  <div className="flex items-center justify-between px-4 sm:px-6 py-2.5 border-b" style={{ background: 'var(--i-raised)', borderColor: 'var(--i-line)' }}>
-                    <span className="text-[12px] flex items-center gap-3" style={{ fontWeight: 500 }}><Tick on={rows.every(t => picked.has(t.id))} onClick={() => pick(rows.map(t => t.id))} label="Select day" /><span>{format(new Date(k + 'T12:00:00'), 'EEE, MMM d')} <span className="ink-t3" style={{ fontWeight: 400 }}>· {rows.length} trade{rows.length === 1 ? '' : 's'}</span></span></span>
-                    <span className={`text-[12px] ink-num ${tone(dayNet)}`}>{money(dayNet)}</span>
+      {loading ? (
+        <div className="ink-card p-5 space-y-2.5">{Array.from({ length: 6 }).map((_, i) => <div key={i} className="ink-skel h-11" />)}</div>
+      ) : list.length === 0 ? (
+        <div className="ink-card">
+          {trades.length === 0
+            ? <Empty title="No trades here yet" body="Log a trade by hand or import your broker's CSV. Everything else on this tab builds from it." onNew={onNew} onImport={onImport} />
+            : <div className="py-12 px-6 text-center"><h3 className="text-[17px]">Nothing matches</h3><p className="text-[13px] ink-t3 mt-1.5">Try a different search or filter.</p><button className="ink-btn-ghost mt-4" onClick={() => { setQ(""); setSymbol("ALL"); setSide("ALL"); }}>Clear filters</button></div>}
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {groups.slice(0, shownDays).map(([k, rows], gi) => {
+            const dayNet = rows.reduce((s, t) => s + t.pnl, 0);
+            const w = rows.filter(t => t.pnl > 0).length;
+            const c = dayNet >= 0 ? 'var(--i-up)' : 'var(--i-down)';
+            return (
+              <Rise key={k} i={Math.min(gi, 6) * 0.6 + 4} className="ink-card overflow-hidden">
+                {/* Day header */}
+                <div className="relative flex items-center gap-3 px-4 sm:px-6 py-3.5 border-b" style={{ borderColor: 'var(--i-line)', background: `linear-gradient(to right, color-mix(in srgb, ${c} 9%, transparent), transparent 55%)` }}>
+                  <Tick on={rows.every(t => picked.has(t.id))} onClick={() => pick(rows.map(t => t.id))} label="Select day" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[14px]" style={{ fontWeight: 500 }}>{format(new Date(k + 'T12:00:00'), 'EEEE, MMM d')}</div>
+                    <div className="text-[11px] ink-t3 ink-tnum mt-0.5">{rows.length} trade{rows.length === 1 ? '' : 's'} · {w} won · {rows.length - w} lost</div>
                   </div>
-                  {rows.map(t => (
-                    <div key={t.id} onClick={() => onOpen(t)} className="ink-row border-b last:border-b-0" style={{ borderColor: 'var(--i-line)', background: picked.has(t.id) ? 'rgb(var(--i-hi) / .05)' : undefined }}>
+                  <div className="hidden sm:flex items-center gap-[3px]" aria-hidden>
+                    {[...rows].reverse().slice(0, 24).map(t => <span key={t.id} className="w-[5px] rounded-full" style={{ height: 6 + (Math.abs(t.pnl) / maxAbs) * 16, background: grad(t.pnl >= 0 ? 'var(--i-up)' : 'var(--i-down)', 'top') }} />)}
+                  </div>
+                  <span className={`text-[17px] ink-num w-[110px] text-right ${tone(dayNet)}`}>{money(dayNet)}</span>
+                </div>
+                <div className={`hidden md:grid ${COLS} gap-3 px-6 pt-3 pb-2 ink-label`}>
+                  <span /><span>Time</span><span>Contract</span><span>Entry → Exit</span><span className="text-right">Ticks</span><span className="text-right">R</span><span>Setup & tags</span><span className="text-right">Net P&L</span>
+                </div>
+                {rows.map(t => {
+                  const tc = t.pnl > 0 ? 'var(--i-up)' : t.pnl < 0 ? 'var(--i-down)' : 'var(--i-tx-4)';
+                  const chips = [t.setup, ...(t.tags || []).filter(x => !['IMPORTED', 'OCR'].includes(x.toUpperCase()))].filter(Boolean) as string[];
+                  const frac = Math.abs(t.pnl) / maxAbs;
+                  return (
+                    <div key={t.id} onClick={() => onOpen(t)} className="ink-row relative border-t first:border-t-0 md:first:border-t" style={{ borderColor: 'var(--i-line)', background: picked.has(t.id) ? 'rgb(var(--i-hi) / .05)' : undefined }}>
+                      <span className="absolute left-0 top-2.5 bottom-2.5 w-[3px] rounded-r-full" style={{ background: grad(tc, 'bottom') }} />
                       {/* desktop */}
-                      <div className="hidden md:grid grid-cols-[18px_56px_1.3fr_80px_56px_1.5fr_72px_72px_1fr_110px] gap-3 px-6 py-3 items-center text-[13px]">
+                      <div className={`hidden md:grid ${COLS} gap-3 px-6 py-3 items-center text-[13px]`}>
                         <Tick on={picked.has(t.id)} onClick={() => pick([t.id])} label="Select trade" />
-                        <span className="ink-tnum ink-t3">{format(new Date(t.date), 'HH:mm')}</span>
-                        <span style={{ fontWeight: 500 }}>{t.symbol}{t.contractMonth && <span className="ink-t4 text-[11px] ml-1.5" style={{ fontWeight: 400 }}>{t.contractMonth}</span>}</span>
-                        <span><SideChip direction={t.direction} /></span>
-                        <span className="text-right ink-tnum ink-t2">{t.contracts}</span>
-                        <span className="ink-tnum ink-t2 truncate">{t.entry} <span className="ink-t4">→</span> {t.exit}</span>
+                        <span><span className="block ink-tnum ink-t2">{format(new Date(t.date), 'HH:mm')}</span>{t.durationMinutes != null && <span className="block text-[11px] ink-t4 ink-tnum">{fmtDuration(t.durationMinutes)}</span>}</span>
+                        <span className="flex items-center gap-2 min-w-0"><span style={{ fontWeight: 600 }}>{t.symbol}</span><SideChip direction={t.direction} /><span className="text-[12px] ink-t3 ink-tnum">×{t.contracts}</span></span>
+                        <span className="ink-tnum ink-t2 truncate">{t.entry} <span style={{ color: tc }}>→</span> {t.exit}</span>
                         <span className={`text-right ink-tnum ${tone(t.ticks)}`}>{signed(t.ticks)}</span>
                         <span className={`text-right ink-tnum ${t.rMultiple == null ? 'ink-t4' : tone(t.rMultiple)}`}>{t.rMultiple == null ? '—' : signed(t.rMultiple, 'R')}</span>
-                        <span className="ink-t3 truncate text-[12px]">{t.setup || '—'}</span>
-                        <span className={`text-right ink-num text-[14px] ${tone(t.pnl)}`}>{money(t.pnl)}</span>
+                        <span className="flex items-center gap-1 min-w-0 overflow-hidden">
+                          {chips.length === 0 && !(t.mistakes?.length) && <span className="ink-t4">—</span>}
+                          {chips.slice(0, 2).map(x => <span key={x} className="ink-chip truncate">{x}</span>)}
+                          {chips.length > 2 && <span className="text-[11px] ink-t4 shrink-0">+{chips.length - 2}</span>}
+                          {(t.mistakes?.length || 0) > 0 && <span className="ink-chip ink-chip-down shrink-0" title={t.mistakes!.join(', ')}>{t.mistakes!.length} mistake{t.mistakes!.length === 1 ? '' : 's'}</span>}
+                        </span>
+                        <span className="text-right">
+                          <span className={`block ink-num text-[14px] ${tone(t.pnl)}`}>{money(t.pnl)}</span>
+                          <span className="block h-[3px] rounded-full mt-1.5 ml-auto" style={{ width: `${Math.max(4, frac * 100)}%`, background: grad(tc, 'left') }} />
+                        </span>
                       </div>
                       {/* mobile */}
                       <div className="md:hidden flex items-center gap-3 px-4 py-3">
                         <Tick on={picked.has(t.id)} onClick={() => pick([t.id])} label="Select trade" />
                         <span className="text-[12px] ink-tnum ink-t3 w-10 shrink-0">{format(new Date(t.date), 'HH:mm')}</span>
                         <span className="min-w-0 flex-1">
-                          <span className="block text-[13px]" style={{ fontWeight: 500 }}>{t.direction === 'LONG' ? 'Long' : 'Short'} {t.symbol} <span className="ink-t3">×{t.contracts}</span></span>
-                          <span className="block text-[11px] ink-t3 ink-tnum truncate">{t.entry} → {t.exit}</span>
+                          <span className="flex items-center gap-1.5 text-[13px]" style={{ fontWeight: 600 }}>{t.symbol} <SideChip direction={t.direction} /> <span className="ink-t3" style={{ fontWeight: 400 }}>×{t.contracts}</span></span>
+                          <span className="block text-[11px] ink-t3 ink-tnum truncate mt-0.5">{t.entry} → {t.exit}{chips[0] ? ` · ${chips[0]}` : ''}</span>
                         </span>
                         <span className="text-right shrink-0">
-                          <span className={`block text-[13px] ink-num ${tone(t.pnl)}`}>{money(t.pnl)}</span>
+                          <span className={`block text-[14px] ink-num ${tone(t.pnl)}`}>{money(t.pnl)}</span>
                           <span className="block text-[11px] ink-t3 ink-tnum">{signed(t.ticks)}t</span>
                         </span>
                       </div>
                     </div>
-                  ))}
-                </div>
-              );
-            })}
-            {groups.length > shownDays && (
-              <button className="w-full py-3.5 text-[13px] ink-t2 ink-row border-t" style={{ borderColor: 'var(--i-line)' }} onClick={() => setShownDays(n => n + 10)}>
-                Show earlier days <span className="ink-t4">· {groups.length - shownDays} more</span>
-              </button>
-            )}
-          </div>
-        )}
-      </Rise>
+                  );
+                })}
+              </Rise>
+            );
+          })}
+          {groups.length > shownDays && (
+            <button className="ink-card w-full py-3.5 text-[13px] ink-t2 ink-row" onClick={() => setShownDays(n => n + 10)}>
+              Show earlier days <span className="ink-t4">· {groups.length - shownDays} more</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Selection bar */}
       <AnimatePresence>
