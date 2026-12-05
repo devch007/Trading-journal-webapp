@@ -222,8 +222,8 @@ export function InsightsView({ trades, allTrades, journals, range, setRange, onD
         </Card>
       </div>
 
-      {/* Wins/losses · long/short · R spread */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+      {/* Wins/losses · long/short */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         <Card i={5} title="Wins and losses">
           <div className="flex items-center gap-5">
             <Donut parts={[{ value: intel.wins, color: UP }, { value: intel.losses, color: DOWN }, { value: intel.breakEven, color: 'var(--i-tx-4)' }]} center={`${Math.round(intel.winRate)}%`} sub="win rate" />
@@ -243,9 +243,6 @@ export function InsightsView({ trades, allTrades, journals, range, setRange, onD
               ))}
             </div>
           </div>
-        </Card>
-        <Card i={7} title="Results in R">
-          {beh.rDist.every(x => x.count === 0) ? <Nothing>Add stops to see R</Nothing> : <Cols data={beh.rDist.map(x => ({ label: x.label.replace(' to ', '…').replace(/R/g, ''), tip: x.label, value: x.count, color: x.positive ? UP : DOWN }))} height={104} values fmt={v => (v ? String(v) : '')} />}
         </Card>
       </div>
 
@@ -278,12 +275,9 @@ export function InsightsView({ trades, allTrades, journals, range, setRange, onD
       </div>
 
       {/* Edges and leaks */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <Card i={12} title="What's working">{edges.length ? <HBars data={edges} /> : <Nothing />}</Card>
         <Card i={13} title="What's costing you">{leaks.length ? <HBars data={leaks} /> : <Nothing>No leaks found</Nothing>}</Card>
-        <Card i={14} title="What if" right={`now ${money(intel.netPnl, 0)}`}>
-          {beh.whatIfs.length ? <HBars labelW={132} fmt={v => `+$${Math.round(v).toLocaleString()}`} data={beh.whatIfs.map(w => ({ label: w.label.replace('No trades with a tagged mistake', 'No mistakes').replace('No trade right after a loss', 'No trade after a loss').replace('Every loss kept to the planned stop', 'Losses kept to stop').replace(/Stopping after (\d) trades? a day/, 'Stop after $1 a day'), value: w.delta, sub: `${w.detail} · would be ${money(w.result, 0)}` }))} /> : <Nothing>Nothing would change much</Nothing>}
-        </Card>
       </div>
 
       {/* Breakdown */}

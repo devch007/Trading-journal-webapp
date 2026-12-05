@@ -5,7 +5,9 @@ import { format, eachDayOfInterval, isSameDay, addDays, subDays, startOfWeek, en
 import "../styles/ink.css";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { useFuturesTrades } from "../hooks/useFuturesTrades";
-import { useAccountContext } from "../contexts/AccountContext";
+import { useFuturesAccounts } from "../hooks/useFuturesAccounts";
+import { hasLimits, type FuturesAccount } from "../lib/futuresAccounts";
+import { AccountSwitcher, AccountRiskCard, AccountModal } from "../components/futures/AccountUI";
 import { FuturesTradeModal } from "../components/FuturesTradeModal";
 import { FuturesTradeDrawer } from "../components/FuturesTradeDrawer";
 import { FuturesImportModal } from "../components/FuturesImportModal";
@@ -32,7 +34,14 @@ const MOODS = ['😎', '🧘', '🎯', '🤔', '😤', '😰'];
 
 export function Futures() {
   const { trades: allTrades, dailyJournals, loading, error, addTrade, addTrades, updateTrades, deleteTrades, fetchTradeProof, saveDailyJournal } = useFuturesTrades();
-  const { selectedAccountId } = useAccountContext();
+  const { accounts, selected: account, select: selectAccount, addAccount, updateAccount, deleteAccount, synced: accountsSynced } = useFuturesAccounts();
+  const [acctModal, setAcctModal] = useState<{ open: boolean; account: FuturesAccount | null }>({ open: false, account: null });
+  /** Trades that aren't in any of the accounts */
+  const unassigned = useMemo(() => allTrades.filter(t => !t.accountId || !accounts.some(a => a.id === t.accountId)), [allTrades, accounts]);
+  /** Where new trades and imports go */
+  const target = account || (accounts.length === 1 ? accounts[0] : null);
+  const [claiming, setClaiming] = useState(false);
+  const claim = async (id: string) => { setClaiming(true); try { await updateTrades(unassigned.map(t => t.id), { accountId: id }); } catch { /* banner stays */ } finally { setClaiming(false); } };
 
   const [view, setView] = useState<View>("journal");
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -59,9 +68,9 @@ export function Futures() {
   }, [allTrades]);
 
   const trades = useMemo(() => {
-    const list = selectedAccountId ? allTrades.filter(t => !t.accountId || t.accountId === selectedAccountId) : allTrades;
+    const list = account ? allTrades.filter(t => t.accountId === account.id) : allTrades;
     return [...list].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [allTrades, selectedAccountId]);
+  }, [allTrades, account]);
 
   const ranged = useMemo(() => {
     if (range === "ALL") return trades;
@@ -99,9 +108,10 @@ export function Futures() {
         {/* Header */}
         <header className="sticky top-0 z-40 border-b" style={{ borderColor: 'var(--i-line)', background: 'color-mix(in srgb, var(--i-bg) 82%, transparent)', backdropFilter: 'blur(14px)' }}>
           <div className="max-w-[1240px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-2 shrink-0">
               <button className="ink-icon-btn md:hidden -ml-1.5" onClick={() => document.dispatchEvent(new CustomEvent('toggleMobileSidebar'))} aria-label="Menu"><Menu className="w-4 h-4" /></button>
-              <h1 className="text-[19px] ink-grad hidden lg:block">Futures</h1>
+              <h1 className="text-[19px] ink-grad hidden xl:block mr-1">Futures</h1>
+              <AccountSwitcher accounts={accounts} selected={account} trades={allTrades} onSelect={selectAccount} onAdd={() => setAcctModal({ open: true, account: null })} onEdit={a => setAcctModal({ open: true, account: a })} />
             </div>
             <div className="min-w-0 overflow-x-auto no-scrollbar"><Seg value={view} onChange={v => setView(v)} options={VIEWS} /></div>
             <div className="flex items-center gap-2 shrink-0">
@@ -112,8 +122,21 @@ export function Futures() {
           </div>
         </header>
 
-        <FuturesImportModal isOpen={isImportOpen} onClose={() => setIsImportOpen(false)} existing={allTrades} onImport={addTrades} feePlan={feePlan} onFeePlanChange={setFeePlan} />
-        <FuturesTradeModal isOpen={isModalOpen} onClose={() => { setIsModalOpen(false); setEditingTrade(null); }} onSubmit={handleSubmit} trade={editingTrade} defaultDate={view === 'journal' ? selectedDay : undefined} />
+        <FuturesImportModal isOpen={isImportOpen} onClose={() => setIsImportOpen(false)} existing={allTrades} onImport={list => addTrades(target ? list.map(t => ({ ...t, accountId: target.id })) : list)} feePlan={feePlan} onFeePlanChange={setFeePlan} />
+        <FuturesTradeModal isOpen={isModalOpen} onClose={() => { setIsModalOpen(false); setEditingTrade(null); }} onSubmit={handleSubmit} trade={editingTrade} defaultDate={view === 'journal' ? selectedDay : undefined} accounts={accounts} defaultAccountId={target?.id} />
+        <AccountModal isOpen={acctModal.open} account={acctModal.account} unassigned={unassigned.length} onClose={() => setAcctModal(m => ({ ...m, open: false }))}
+          onSave={async (data, claimUnassigned) => {
+            const editing = acctModal.account;
+            const id = editing ? editing.id : (await addAccount(data)).id;
+            if (editing) await updateAccount(id, data); else selectAccount(id);
+            if (claimUnassigned && unassigned.length) await updateTrades(unassigned.map(t => t.id), { accountId: id });
+          }}
+          onDelete={async () => {
+            const a = acctModal.account; if (!a) return;
+            const ids = allTrades.filter(t => t.accountId === a.id).map(t => t.id);
+            if (ids.length) await updateTrades(ids, { accountId: null });
+            await deleteAccount(a.id);
+          }} />
         <AnimatePresence>
           {drawerTrade && (
             <FuturesTradeDrawer
@@ -132,7 +155,19 @@ export function Futures() {
           {tableMissing && (
             <div className="ink-card p-4 mb-5 flex items-start gap-3 text-[13px]">
               <Database className="w-4 h-4 mt-0.5 shrink-0" style={{ color: 'var(--i-warn)' }} />
-              <p className="ink-t2"><span style={{ color: 'var(--i-tx)' }}>One-time setup needed.</span> Run <span className="ink-mono text-[12px]">supabase/migrations/20261205_futures_journal.sql</span> in the Supabase SQL editor, then reload. Until then trades can't be saved.</p>
+              <p className="ink-t2 min-w-0"><span style={{ color: 'var(--i-tx)' }}>One-time setup needed.</span> Run <span className="ink-mono text-[12px] break-all">supabase/migrations/20261205_futures_journal.sql</span> in the Supabase SQL editor, then reload. Until then trades can't be saved.</p>
+            </div>
+          )}
+          {!accountsSynced && accounts.length > 0 && !tableMissing && (
+            <div className="ink-card p-4 mb-5 flex items-start gap-3 text-[13px]">
+              <Database className="w-4 h-4 mt-0.5 shrink-0" style={{ color: 'var(--i-warn)' }} />
+              <p className="ink-t2 min-w-0"><span style={{ color: 'var(--i-tx)' }}>Your accounts are saved on this device only.</span> Run <span className="ink-mono text-[12px] break-all">supabase/migrations/20261206_futures_accounts.sql</span> in the Supabase SQL editor to keep them on every device.</p>
+            </div>
+          )}
+          {target && unassigned.length > 0 && (
+            <div className="ink-card p-4 mb-5 flex flex-col sm:flex-row sm:items-center gap-3 text-[13px]">
+              <p className="ink-t2 flex-1"><span style={{ color: 'var(--i-tx)', fontWeight: 500 }}>{unassigned.length} trade{unassigned.length === 1 ? " isn't" : "s aren't"} in an account.</span> They only show under All accounts and don't count toward any limits.</p>
+              <button className="ink-btn shrink-0" onClick={() => claim(target.id)} disabled={claiming}>{claiming ? 'Moving…' : `Move to ${target.name}`}</button>
             </div>
           )}
           {askFeePlan && (
@@ -152,8 +187,8 @@ export function Futures() {
           )}
           <AnimatePresence mode="wait">
             <motion.div key={view} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.22, ease: EASE }}>
-              {view === "journal" && <JournalView trades={trades} journals={dailyJournals} day={selectedDay} setDay={setSelectedDay} onOpen={setDrawerTrade} onNew={openNew} onImport={() => setIsImportOpen(true)} onSave={saveDailyJournal} />}
-              {view === "trades" && <TradesView trades={ranged} loading={loading} range={range} setRange={setRange} onOpen={setDrawerTrade} onDelete={deleteTrades} feePlan={feePlan} onFeePlan={setFeePlan} onNew={openNew} onImport={() => setIsImportOpen(true)} />}
+              {view === "journal" && <JournalView trades={trades} journals={dailyJournals} day={selectedDay} setDay={setSelectedDay} onOpen={setDrawerTrade} onNew={openNew} onImport={() => setIsImportOpen(true)} onSave={saveDailyJournal} riskAccounts={(account ? [account] : accounts).filter(hasLimits)} riskTrades={allTrades} onEditAccount={a => setAcctModal({ open: true, account: a })} />}
+              {view === "trades" && <TradesView trades={ranged} loading={loading} range={range} setRange={setRange} onOpen={setDrawerTrade} onDelete={deleteTrades} accounts={accounts} onMove={async (ids, id) => { await updateTrades(ids, { accountId: id }); }} feePlan={feePlan} onFeePlan={setFeePlan} onNew={openNew} onImport={() => setIsImportOpen(true)} />}
               {view === "insights" && (trades.length === 0
                 ? <div className="ink-card"><Empty title="Insights start with your first trades" body="Log or import trades and this page fills in from them." onNew={openNew} onImport={() => setIsImportOpen(true)} /></div>
                 : <InsightsView trades={ranged} allTrades={trades} journals={dailyJournals} range={range} setRange={setRange} onDay={goToDay} />)}
@@ -203,7 +238,8 @@ function Stat({ label, value, cls }: { label: string; value: string; cls?: strin
 
 /* ───────────────────────── Journal (one day, one page) ───────────────────────── */
 
-function JournalView({ trades, journals, day, setDay, onOpen, onNew, onImport, onSave }: {
+function JournalView({ trades, journals, day, setDay, onOpen, onNew, onImport, onSave, riskAccounts, riskTrades, onEditAccount }: {
+  riskAccounts: FuturesAccount[]; riskTrades: FuturesTrade[]; onEditAccount: (a: FuturesAccount) => void;
   trades: FuturesTrade[]; journals: FuturesDailyJournal[]; day: Date; setDay: (d: Date) => void;
   onOpen: (t: FuturesTrade) => void; onNew: () => void; onImport: () => void;
   onSave: (date: string, data: Partial<FuturesDailyJournal>) => Promise<void>;
@@ -311,6 +347,12 @@ function JournalView({ trades, journals, day, setDay, onOpen, onNew, onImport, o
           })}
         </div>
       </Rise>
+
+      {riskAccounts.length > 0 && (
+        <Rise i={1} className="space-y-3">
+          {riskAccounts.map(a => <AccountRiskCard key={a.id} account={a} trades={riskTrades} day={day} isToday={isToday} onEdit={() => onEditAccount(a)} />)}
+        </Rise>
+      )}
 
       {/* Day result */}
       <Rise i={1} className={`ink-card ink-hero overflow-hidden ${hasTrades ? (intel.netPnl >= 0 ? 'ink-hero-up' : 'ink-hero-down') : ''}`}>
@@ -442,7 +484,7 @@ function SaveHint({ state }: { state: 'idle' | 'saving' | 'saved' | 'error' }) {
 
 /* ───────────────────────── Trades ───────────────────────── */
 
-function TradesView({ trades, loading, range, setRange, onOpen, onDelete, feePlan, onFeePlan, onNew, onImport }: { feePlan: FeePlan | null; onFeePlan: (p: FeePlan) => void; trades: FuturesTrade[]; loading: boolean; range: Range; setRange: (r: Range) => void; onOpen: (t: FuturesTrade) => void; onDelete: (ids: string[]) => Promise<void>; onNew: () => void; onImport: () => void }) {
+function TradesView({ trades, loading, range, setRange, onOpen, onDelete, accounts, onMove, feePlan, onFeePlan, onNew, onImport }: { accounts: FuturesAccount[]; onMove: (ids: string[], accountId: string | null) => Promise<void>; feePlan: FeePlan | null; onFeePlan: (p: FeePlan) => void; trades: FuturesTrade[]; loading: boolean; range: Range; setRange: (r: Range) => void; onOpen: (t: FuturesTrade) => void; onDelete: (ids: string[]) => Promise<void>; onNew: () => void; onImport: () => void }) {
   const [symbol, setSymbol] = useState("ALL");
   const [side, setSide] = useState<"ALL" | "LONG" | "SHORT">("ALL");
   const [shownDays, setShownDays] = useState(10);
@@ -553,7 +595,7 @@ function TradesView({ trades, loading, range, setRange, onOpen, onDelete, feePla
         {picked.size > 0 && (
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 20 }} transition={{ duration: 0.28, ease: EASE }} className="fixed bottom-6 left-0 right-0 z-50 flex justify-center px-4 pointer-events-none">
             <div className="ink-overlay pointer-events-auto flex items-center gap-3 pl-4 pr-2 py-2" style={{ borderRadius: 14 }}>
-              <span className="text-[13px]">{deleteError ? <span className="ink-down">Couldn't delete. Try again.</span> : confirming ? <>Delete {picked.size} trade{picked.size === 1 ? '' : 's'} for good?</> : <><span className="ink-num">{picked.size}</span> selected</>}</span>
+              <span className="text-[13px]">{deleteError ? <span className="ink-down">That didn't work. Try again.</span> : confirming ? <>Delete {picked.size} trade{picked.size === 1 ? '' : 's'} for good?</> : <><span className="ink-num">{picked.size}</span> selected</>}</span>
               {confirming ? (
                 <>
                   <button className="ink-btn-ghost ink-btn-sm" onClick={() => setConfirming(false)} disabled={deleting}>Cancel</button>
@@ -562,6 +604,13 @@ function TradesView({ trades, loading, range, setRange, onOpen, onDelete, feePla
               ) : (
                 <>
                   <button className="ink-btn-ghost ink-btn-sm" onClick={() => setPicked(new Set())}>Clear</button>
+                  {accounts.length > 0 && (
+                    <select className="ink-input !w-auto !py-1.5 !text-[12px]" value="" aria-label="Move to account" onChange={async e => { const v = e.target.value; if (!v) return; try { await onMove([...picked], v === 'none' ? null : v); setPicked(new Set()); } catch { setDeleteError(true); } }}>
+                      <option value="">Move to…</option>
+                      {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                      <option value="none">No account</option>
+                    </select>
+                  )}
                   <button className="ink-btn-ghost ink-btn-sm" style={{ color: 'var(--i-down)', borderColor: 'color-mix(in srgb, var(--i-down) 45%, transparent)' }} onClick={() => setConfirming(true)}><Trash2 className="w-3 h-3" /> Delete</button>
                 </>
               )}

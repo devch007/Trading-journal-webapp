@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { X, ChevronDown } from "lucide-react";
 import { format, isSameDay } from "date-fns";
-import { useAccountContext } from "../contexts/AccountContext";
 import { useStrategies } from "../contexts/StrategyContext";
 import {
   FUTURES_CONTRACTS, FUTURES_CATEGORIES, FUTURES_SESSIONS, FUTURES_TIMEFRAMES, FUTURES_SETUPS,
@@ -24,11 +23,13 @@ interface FuturesTradeModalProps {
   trade?: FuturesTrade | null;
   /** Day to pre-fill for a new trade (the journal day being viewed) */
   defaultDate?: Date;
+  accounts?: { id: string; name: string }[];
+  /** Account a new trade goes into */
+  defaultAccountId?: string | null;
 }
 
 
-export function FuturesTradeModal({ isOpen, onClose, onSubmit, trade, defaultDate }: FuturesTradeModalProps) {
-  const { accounts, selectedAccountId } = useAccountContext();
+export function FuturesTradeModal({ isOpen, onClose, onSubmit, trade, defaultDate, accounts = [], defaultAccountId: selectedAccountId = null }: FuturesTradeModalProps) {
   const { strategies } = useStrategies();
 
   const [accountId, setAccountId] = useState(selectedAccountId || "");
@@ -64,7 +65,7 @@ export function FuturesTradeModal({ isOpen, onClose, onSubmit, trade, defaultDat
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const firstAccountId = accounts[0]?.id || "";
+  const firstAccountId = accounts.length === 1 ? accounts[0].id : "";
   const isCustom = symbol === "__CUSTOM__";
   const effectiveSymbol = isCustom ? customSymbol.toUpperCase().trim() : symbol;
   const spec = getContractSpec(effectiveSymbol);
@@ -74,7 +75,7 @@ export function FuturesTradeModal({ isOpen, onClose, onSubmit, trade, defaultDat
     if (!isOpen) return;
     if (trade) {
       const known = getContractSpec(trade.symbol);
-      setAccountId(trade.accountId || selectedAccountId || firstAccountId);
+      setAccountId(trade.accountId && accounts.some(a => a.id === trade.accountId) ? trade.accountId : "");
       setEntryDate(trade.date ? new Date(trade.date) : new Date());
       setExitDate(trade.exitDate ? new Date(trade.exitDate) : null);
       setSymbol(known ? trade.symbol : "__CUSTOM__");
@@ -326,9 +327,9 @@ export function FuturesTradeModal({ isOpen, onClose, onSubmit, trade, defaultDat
                             <select className="ink-input" value={strategy} onChange={e => setStrategy(e.target.value)}><option value="">—</option>{strategies.map((s: any) => <option key={s.id || s.name} value={s.name}>{s.name}</option>)}</select>
                           </Field>
                         )}
-                        {accounts.length > 1 && (
+                        {accounts.length > 0 && (
                           <Field label="Account">
-                            <select className="ink-input" value={accountId} onChange={e => setAccountId(e.target.value)}>{accounts.map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+                            <select className="ink-input" value={accountId} onChange={e => setAccountId(e.target.value)}><option value="">No account</option>{accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
                           </Field>
                         )}
                         <Field label="Confidence">
