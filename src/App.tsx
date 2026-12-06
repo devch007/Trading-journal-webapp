@@ -10,6 +10,8 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { AccountProvider } from './contexts/AccountContext';
 import { StrategyProvider } from './contexts/StrategyContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { motion } from 'motion/react';
+import './styles/ink.css';
 
 // Lazy-loaded routes for performance & production code-splitting
 const Dashboard = lazy(() => import('./pages/Overview').then(m => ({ default: m.Overview })));
@@ -23,13 +25,21 @@ const Goals = lazy(() => import('./pages/Goals').then(m => ({ default: m.Goals }
 const Login = lazy(() => import('./pages/Login').then(m => ({ default: m.Login })));
 const Onboarding = lazy(() => import('./pages/Onboarding').then(m => ({ default: m.Onboarding })));
 
-function PageLoadingFallback() {
+/** Full-screen loading state, shown outside the app layout: a small breathing green orb on the ink background */
+function LoadingScreen({ label }: { label: string }) {
   return (
-    <div className="flex-1 flex flex-col items-center justify-center min-h-[60vh] gap-3">
-      <div className="w-8 h-8 border-2 border-blue-500/20 border-t-blue-500 rounded-full animate-spin" />
-      <span className="text-xs text-gray-400 font-medium tracking-wide">Loading module...</span>
+    <div className="ink min-h-screen flex flex-col items-center justify-center gap-4" role="status" aria-live="polite">
+      <span className="relative inline-flex w-7 h-7" aria-hidden>
+        <motion.span className="absolute inset-0 rounded-full" style={{ background: 'var(--i-up)' }} animate={{ scale: [1, 1.7], opacity: [0.35, 0] }} transition={{ duration: 1.6, repeat: Infinity, ease: 'easeOut' }} />
+        <span className="absolute inset-0 rounded-full" style={{ background: 'radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--i-up) 55%, white), var(--i-up) 55%, color-mix(in srgb, var(--i-up) 55%, black))', boxShadow: '0 0 18px color-mix(in srgb, var(--i-up) 35%, transparent), inset 0 1px 1px rgba(255,255,255,.35)' }} />
+      </span>
+      <span className="text-[12.5px] ink-t3">{label}</span>
     </div>
   );
+}
+
+function PageLoadingFallback() {
+  return <LoadingScreen label="Loading" />;
 }
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -37,12 +47,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const location = useLocation();
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-[#0d0d16] flex flex-col items-center justify-center gap-4">
-        <div className="w-10 h-10 border-2 border-blue-500/30 border-t-blue-500 rounded-full animate-spin"></div>
-        <p className="text-gray-500 text-sm font-medium tracking-wide">Loading session...</p>
-      </div>
-    );
+    return <LoadingScreen label="Loading your session" />;
   }
 
   if (!user) {

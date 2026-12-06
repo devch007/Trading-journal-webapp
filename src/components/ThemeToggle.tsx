@@ -8,9 +8,9 @@ const apply = (dark: boolean) => {
 };
 
 export function ThemeToggle() {
-  const [isDark, setIsDark] = useState(() => typeof window !== 'undefined' && localStorage.theme === 'dark');
+  const [isDark, setIsDark] = useState(() => typeof window === 'undefined' || localStorage.theme !== 'light');
 
-  useEffect(() => { apply(localStorage.theme === 'dark'); }, []);
+  useEffect(() => { apply(localStorage.theme !== 'light'); }, []);
 
   const toggle = () => {
     const next = !isDark;
