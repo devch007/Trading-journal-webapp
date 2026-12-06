@@ -13,7 +13,7 @@ import { getTradeDate, normalizeImportedDateTime, parseDurationToMinutes, format
 import { analyzeTradeScreenshot, getAiApiKey, setAiApiKey, getGeminiApiKey, setGeminiApiKey } from "../lib/aiVision";
 import { play } from "../lib/sound";
 import { tradesToCsv, parseTradesCsv, parseCsvDate, splitDuplicates, tradeKey, rowKey, type CsvTradeRow, type CsvIssue } from "../lib/cfdCsv";
-import { EASE, money, tone, grad, Rise, CountUp, Seg, Field, Modal, PageHeader } from "../components/futures/ui";
+import { EASE, money, tone, grad, Rise, CountUp, Seg, Field, Modal, PageHeader, DayHeader, SymbolBadge, EmptyArt } from "../components/futures/ui";
 
 type Range = "7D" | "30D" | "90D" | "ALL";
 type Side = "ALL" | "BUY" | "SELL";
@@ -674,6 +674,7 @@ export function Trades() {
             <Rise i={2} className="ink-card">
               {scoped.length === 0 ? (
                 <div className="py-12 px-6 text-center">
+                  <EmptyArt />
                   <h3 className="text-[17px]">{filterRange === "ALL" ? 'No trades here yet' : 'No trades in this period'}</h3>
                   <p className="text-[13px] ink-t3 mt-1.5 max-w-sm mx-auto">Log a trade by hand, or import a CSV file or a screenshot of your broker history and check the trades it finds.</p>
                   <div className="flex items-center justify-center gap-2 mt-5 flex-wrap">
@@ -684,6 +685,7 @@ export function Trades() {
                 </div>
               ) : (
                 <div className="py-12 px-6 text-center">
+                  <EmptyArt />
                   <h3 className="text-[17px]">{filterDate ? `No trades on ${dayLabel}` : 'Nothing matches'}</h3>
                   <p className="text-[13px] ink-t3 mt-1.5">{filterDate ? 'Clear the filters to see every day.' : 'Try a different search or filter.'}</p>
                   {filtersOn && <button className="ink-btn-ghost mt-4" onClick={clearFilters}>Clear filters</button>}
@@ -700,21 +702,10 @@ export function Trades() {
                 const ids = rows.map(r => r.t.id);
                 return (
                   <Rise key={k} i={Math.min(gi, 6) * 0.6 + 4} className="ink-card overflow-hidden">
-                    {/* Day header */}
-                    <div className="relative flex items-center gap-3 px-4 sm:px-6 py-3.5 border-b" style={{ borderColor: 'var(--i-line)', background: `linear-gradient(to right, color-mix(in srgb, ${c} 9%, transparent), transparent 55%)` }}>
-                      <Tick on={ids.every(i => picked.has(i))} onClick={() => pick(ids)} label="Select day" />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[14px]" style={{ fontWeight: 500 }}>{format(new Date(k + 'T12:00:00'), 'EEEE, MMM d')}</div>
-                        <div className="text-[11px] ink-t3 ink-tnum mt-0.5">{rows.length} trade{rows.length === 1 ? '' : 's'} · {w} won · {l} lost</div>
-                      </div>
-                      <div className="hidden sm:flex items-center gap-[3px]" aria-hidden>
-                        {[...rows].reverse().slice(0, 24).map(r => <span key={r.t.id} className="w-[5px] rounded-full" style={{ height: 6 + (Math.abs(r.pnl) / maxAbs) * 16, background: grad(r.pnl >= 0 ? 'var(--i-up)' : 'var(--i-down)', 'top') }} />)}
-                      </div>
-                      <span className={`text-[17px] ink-num w-[110px] text-right ${tone(dayNet)}`}>{money(dayNet)}</span>
-                    </div>
-                    <div className={`hidden md:grid ${COLS} gap-3 px-6 pt-3 pb-2 ink-label`}>
+                    <DayHeader day={k} pnls={rows.map(r => r.pnl)} maxAbs={maxAbs} lead={<Tick on={ids.every(i => picked.has(i))} onClick={() => pick(ids)} label="Select day" />} />
+                    {gi === 0 && <div className={`hidden md:grid ${COLS} gap-3 px-6 pt-3 pb-2 ink-label`}>
                       <span /><span>Time</span><span>Symbol</span><span>Entry → Exit</span><span>Session</span><span>Strategy & tags</span><span className="text-right">Net P&L</span><span />
-                    </div>
+                    </div>}
                     {rows.map(row => {
                       const { t, d, pnl } = row;
                       const tc = pnl > 0 ? 'var(--i-up)' : pnl < 0 ? 'var(--i-down)' : 'var(--i-tx-4)';
@@ -733,7 +724,7 @@ export function Trades() {
                               {t.duration && t.duration !== "—" && <span className="block text-[11px] ink-t4 ink-tnum truncate">{t.duration}</span>}
                             </span>
                             <span className="flex items-center gap-2 min-w-0">
-                              <span className="truncate" style={{ fontWeight: 600 }}>{t.symbol}</span>{side}
+                              <SymbolBadge symbol={t.symbol} color={tc} /><span className="truncate" style={{ fontWeight: 600 }}>{t.symbol}</span>{side}
                               <span className="text-[12px] ink-t3 ink-tnum truncate">{t.size || '1.0 Lot'}</span>
                             </span>
                             <span className="ink-tnum ink-t2 truncate">{t.entry || '—'} <span style={{ color: tc }}>→</span> {t.exit || '—'}</span>

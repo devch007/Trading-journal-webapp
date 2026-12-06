@@ -21,7 +21,7 @@ import { EquityChart } from "../components/futures/EquityChart";
 import { InsightsView } from "../components/futures/InsightsView";
 import { BehaviourView } from "../components/futures/BehaviourView";
 import { TagsView } from "../components/futures/TagsView";
-import { EASE, money, tone, signed, fmtDuration, Rise, CountUp, Seg, Field, SideChip, grad } from "../components/futures/ui";
+import { EASE, money, tone, signed, fmtDuration, Rise, CountUp, Seg, Field, SideChip, grad, DayHeader, SymbolBadge, EmptyArt } from "../components/futures/ui";
 
 type View = "journal" | "trades" | "insights" | "behaviour" | "tags";
 type Range = "7D" | "30D" | "90D" | "ALL";
@@ -223,6 +223,7 @@ export function Futures() {
 function Empty({ title, body, onNew, onImport }: { title: string; body: string; onNew: () => void; onImport: () => void }) {
   return (
     <div className="py-12 px-6 text-center">
+      <EmptyArt />
       <h3 className="text-[17px]">{title}</h3>
       <p className="text-[13px] ink-t3 mt-1.5 max-w-sm mx-auto">{body}</p>
       <div className="flex items-center justify-center gap-2 mt-5">
@@ -608,7 +609,7 @@ function TradesView({ trades, loading, range, setRange, onOpen, onDelete, accoun
         <div className="ink-card">
           {trades.length === 0
             ? <Empty title="No trades here yet" body="Log a trade by hand or import your broker's CSV. Everything else on this tab builds from it." onNew={onNew} onImport={onImport} />
-            : <div className="py-12 px-6 text-center"><h3 className="text-[17px]">Nothing matches</h3><p className="text-[13px] ink-t3 mt-1.5">Try a different search or filter.</p><button className="ink-btn-ghost mt-4" onClick={() => { setQ(""); setSymbol("ALL"); setSide("ALL"); }}>Clear filters</button></div>}
+            : <div className="py-12 px-6 text-center"><EmptyArt /><h3 className="text-[17px]">Nothing matches</h3><p className="text-[13px] ink-t3 mt-1.5">Try a different search or filter.</p><button className="ink-btn-ghost mt-4" onClick={() => { setQ(""); setSymbol("ALL"); setSide("ALL"); }}>Clear filters</button></div>}
         </div>
       ) : (
         <div className="space-y-4">
@@ -618,21 +619,10 @@ function TradesView({ trades, loading, range, setRange, onOpen, onDelete, accoun
             const c = dayNet >= 0 ? 'var(--i-up)' : 'var(--i-down)';
             return (
               <Rise key={k} i={Math.min(gi, 6) * 0.6 + 4} className="ink-card overflow-hidden">
-                {/* Day header */}
-                <div className="relative flex items-center gap-3 px-4 sm:px-6 py-3.5 border-b" style={{ borderColor: 'var(--i-line)', background: `linear-gradient(to right, color-mix(in srgb, ${c} 9%, transparent), transparent 55%)` }}>
-                  <Tick on={rows.every(t => picked.has(t.id))} onClick={() => pick(rows.map(t => t.id))} label="Select day" />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[14px]" style={{ fontWeight: 500 }}>{format(new Date(k + 'T12:00:00'), 'EEEE, MMM d')}</div>
-                    <div className="text-[11px] ink-t3 ink-tnum mt-0.5">{rows.length} trade{rows.length === 1 ? '' : 's'} · {w} won · {rows.length - w} lost</div>
-                  </div>
-                  <div className="hidden sm:flex items-center gap-[3px]" aria-hidden>
-                    {[...rows].reverse().slice(0, 24).map(t => <span key={t.id} className="w-[5px] rounded-full" style={{ height: 6 + (Math.abs(t.pnl) / maxAbs) * 16, background: grad(t.pnl >= 0 ? 'var(--i-up)' : 'var(--i-down)', 'top') }} />)}
-                  </div>
-                  <span className={`text-[17px] ink-num w-[110px] text-right ${tone(dayNet)}`}>{money(dayNet)}</span>
-                </div>
-                <div className={`hidden md:grid ${COLS} gap-3 px-6 pt-3 pb-2 ink-label`}>
+                <DayHeader day={k} pnls={rows.map(t => t.pnl)} maxAbs={maxAbs} lead={<Tick on={rows.every(t => picked.has(t.id))} onClick={() => pick(rows.map(t => t.id))} label="Select day" />} />
+                {gi === 0 && <div className={`hidden md:grid ${COLS} gap-3 px-6 pt-3 pb-2 ink-label`}>
                   <span /><span>Time</span><span>Contract</span><span>Entry → Exit</span><span className="text-right">Ticks</span><span className="text-right">R</span><span>Setup & tags</span><span className="text-right">Net P&L</span>
-                </div>
+                </div>}
                 {rows.map(t => {
                   const tc = t.pnl > 0 ? 'var(--i-up)' : t.pnl < 0 ? 'var(--i-down)' : 'var(--i-tx-4)';
                   const chips = [t.setup, ...(t.tags || []).filter(x => !['IMPORTED', 'OCR'].includes(x.toUpperCase()))].filter(Boolean) as string[];
@@ -644,7 +634,7 @@ function TradesView({ trades, loading, range, setRange, onOpen, onDelete, accoun
                       <div className={`hidden md:grid ${COLS} gap-3 px-6 py-3 items-center text-[13px]`}>
                         <Tick on={picked.has(t.id)} onClick={() => pick([t.id])} label="Select trade" />
                         <span><span className="block ink-tnum ink-t2">{format(new Date(t.date), 'HH:mm')}</span>{t.durationMinutes != null && <span className="block text-[11px] ink-t4 ink-tnum">{fmtDuration(t.durationMinutes)}</span>}</span>
-                        <span className="flex items-center gap-2 min-w-0"><span style={{ fontWeight: 600 }}>{t.symbol}</span><SideChip direction={t.direction} /><span className="text-[12px] ink-t3 ink-tnum">×{t.contracts}</span></span>
+                        <span className="flex items-center gap-2 min-w-0"><SymbolBadge symbol={t.symbol} color={tc} /><span style={{ fontWeight: 600 }}>{t.symbol}</span><SideChip direction={t.direction} /><span className="text-[12px] ink-t3 ink-tnum">×{t.contracts}</span></span>
                         <span className="ink-tnum ink-t2 truncate">{t.entry} <span style={{ color: tc }}>→</span> {t.exit}</span>
                         <span className={`text-right ink-tnum ${tone(t.ticks)}`}>{signed(t.ticks)}</span>
                         <span className={`text-right ink-tnum ${t.rMultiple == null ? 'ink-t4' : tone(t.rMultiple)}`}>{t.rMultiple == null ? '—' : signed(t.rMultiple, 'R')}</span>

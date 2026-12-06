@@ -4,6 +4,7 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { EASE, Field, Rise, Seg } from '../components/futures/ui';
+import { AuthShowcase } from '../components/AuthShowcase';
 import { play } from '../lib/sound';
 import '../styles/ink.css';
 
@@ -122,11 +123,14 @@ export function Login() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="ink min-h-[100dvh] w-full flex flex-col items-center justify-center px-4 py-10 relative overflow-hidden">
+      <div className="ink min-h-[100dvh] w-full flex items-center justify-center gap-16 xl:gap-24 px-4 lg:px-12 py-10 relative overflow-hidden">
         {/* Soft glow behind the card */}
         <div aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-[58%] w-[560px] max-w-[130vw] h-[420px] rounded-full" style={{ background: 'var(--i-up)', opacity: 0.1, filter: 'blur(110px)' }} />
 
-        <div className="relative w-full max-w-[400px]">
+        {/* What the journal looks like: wide screens only */}
+        <div className="hidden lg:block relative"><AuthShowcase /></div>
+
+        <div className="relative w-full max-w-[400px] shrink-0">
           <Rise i={0} className="flex items-center justify-center gap-2.5 mb-7">
             <span className="w-9 h-9 rounded-[11px] flex items-center justify-center text-[15px]" style={{ background: 'var(--i-cta)', color: 'var(--i-cta-tx)', fontWeight: 700 }}>X</span>
             <span className="text-[20px]" style={{ fontWeight: 600, letterSpacing: '-0.04em', color: 'var(--i-tx)' }}>TradeX</span>

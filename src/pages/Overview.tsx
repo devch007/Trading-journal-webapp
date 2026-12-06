@@ -16,7 +16,7 @@ import { getTradeDate } from "../lib/timeUtils";
 import { accountRisk, hasLimits } from "../lib/futuresAccounts";
 import { EquityChart } from "../components/futures/EquityChart";
 import { Card, Nothing, Cols, HBars, Donut, Key, Kpi } from "../components/futures/InsightsView";
-import { EASE, money, tone, Rise, CountUp, Seg, grad } from "../components/futures/ui";
+import { EASE, money, tone, Rise, CountUp, Seg, grad, EmptyArt } from "../components/futures/ui";
 import { useCoach } from "../hooks/useCoach";
 import { CoachPanel } from "../components/coach/CoachPanel";
 import { Orb, DEFAULT_ASKS, Answer } from "../components/coach/CoachChat";
@@ -196,6 +196,7 @@ export function Overview() {
 
           {scoped.length === 0 ? (
             <Rise i={1} key={src} className="ink-card py-14 px-6 text-center">
+              <EmptyArt size={150} />
               <h3 className="text-[17px]">{modeName ? `No ${modeName} trades yet` : "Your overview fills in from your trades"}</h3>
               <p className="text-[13px] ink-t3 mt-1.5 max-w-md mx-auto">{modeName ? `Log or import a ${modeName} trade and this view shows its equity, best days and where the money comes from.${all.length ? " Your other trades are under All." : ""}` : "Log a trade or import your broker file and this page shows your equity, your best days and where your money comes from."}</p>
               <div className="flex items-center justify-center gap-2 mt-5 flex-wrap">

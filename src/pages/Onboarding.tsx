@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { AlertCircle, Check } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { EASE, Rise } from '../components/futures/ui';
+import { Orb } from '../components/coach/CoachChat';
 import { play } from '../lib/sound';
 import '../styles/ink.css';
 
@@ -57,9 +58,12 @@ export function Onboarding() {
 
           <Rise i={1}>
             <div className="ink-card ink-hero p-6 sm:p-7">
-              <span className="ink-label">Getting started</span>
-              <h1 className="text-[24px] ink-grad mt-2">Welcome to TradeX</h1>
-              <p className="text-[13px] ink-t3 mt-2">One question before you start. How experienced are you as a trader?</p>
+              <div className="flex items-end gap-3">
+                <Orb size={44} live />
+                <div className="ink-well px-3.5 py-2.5 text-[13px] ink-t2" style={{ borderRadius: '16px 16px 16px 5px' }}>Hi, I'm your coach. One question and we start.</div>
+              </div>
+              <h1 className="text-[26px] ink-grad mt-5" style={{ fontWeight: 600, letterSpacing: '-0.035em' }}>Welcome to TradeX</h1>
+              <p className="text-[13px] ink-t3 mt-2">How experienced are you as a trader? It is saved to your profile.</p>
 
               <AnimatePresence initial={false}>
                 {error && (

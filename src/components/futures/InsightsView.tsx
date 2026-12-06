@@ -6,7 +6,7 @@ import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, addMont
 import type { FuturesTrade, FuturesDailyJournal } from "../../types/database";
 import { calculateFuturesIntelligence, groupIntelligence } from "../../lib/futuresMath";
 import { analyzeBehavior, tradesByDay, type Bucket } from "../../lib/futuresInsights";
-import { EASE, money, tone, signed, fmtDuration, Rise, CountUp, Seg, grad, glow } from "./ui";
+import { EASE, money, tone, signed, fmtDuration, Rise, CountUp, Seg, grad, glow, EmptyArt } from "./ui";
 import { EquityChart } from "./EquityChart";
 
 type Range = "7D" | "30D" | "90D" | "ALL";
@@ -29,7 +29,7 @@ export function Card({ i, title, right, children, className }: { i?: number; tit
     </Rise>
   );
 }
-export const Nothing = ({ children = 'Not enough data yet' }: { children?: React.ReactNode }) => <div className="h-full min-h-[120px] flex items-center justify-center text-[12px] ink-t4 text-center">{children}</div>;
+export const Nothing = ({ children = 'Not enough data yet' }: { children?: React.ReactNode }) => <div className="h-full min-h-[120px] flex items-center justify-center text-[12px] ink-t4 text-center"><div><EmptyArt small />{children}</div></div>;
 
 interface Col { label: string; value: number; tip?: string; color?: string }
 /** Column chart around a zero line. Hover a column for its value. */
