@@ -46,9 +46,11 @@ export function useCoach(data: CoachData) {
           userKey: getAiApiKey() || undefined,
         }),
       });
-      const body = await res.json().catch(() => ({}));
+      const raw = await res.text();
+      let body: any = {};
+      try { body = JSON.parse(raw); } catch {}
       if (res.ok && body.reply) reply = body.reply;
-      else error = body.message || (typeof body.error === 'string' && body.error !== 'API_KEY_REQUIRED' ? body.error : '') || (res.status === 404 ? 'The coach is not available on this build.' : `The coach hit a server error (${res.status}). Try again in a moment.`);
+      else error = body.message || (typeof body.error === 'string' && body.error !== 'API_KEY_REQUIRED' ? body.error : '') || (res.status === 404 ? 'The coach is not available on this build.' : `The coach hit a server error (${res.status}${raw && !raw.trim().startsWith('<') ? `: ${raw.trim().slice(0, 160)}` : ''}).`);
     } catch {
       error = 'Could not reach the coach. Check your connection and try again.';
     }
