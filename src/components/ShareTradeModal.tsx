@@ -22,8 +22,14 @@ interface Prefs {
   pos: Record<string, { zoom: number; px: number; py: number }>;
 }
 const PREFS_KEY = "tradex_share_prefs";
-const START: Prefs = { shape: "portrait", bg: "scene:coach", accent: "auto", dim: 0.5, hideMoney: false, showPrices: true, showDate: true, name: null, pos: {} };
-const readPrefs = (): Prefs => { try { return { ...START, ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") }; } catch { return START; } };
+const START: Prefs = { shape: "portrait", bg: "preset:pointing", accent: "auto", dim: 0.5, hideMoney: false, showPrices: true, showDate: true, name: null, pos: {} };
+const readPrefs = (): Prefs => {
+  try {
+    const p: Prefs = { ...START, ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") };
+    // a backdrop that no longer exists falls back to the first picture
+    return p.bg.startsWith("scene:") && !SCENES.some(s => `scene:${s.id}` === p.bg) ? { ...p, bg: START.bg } : p;
+  } catch { return START; }
+};
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 let pulled = false;
 
@@ -80,7 +86,7 @@ export function ShareTradeModal({ trade, onClose }: { trade: ShareTrade | null; 
   // one picture at most: the trader's own or one that comes with the app
   const photo = own ? { id: own.id, url: own.url } : preset ? { id: `preset:${preset.id}`, url: preset.src } : undefined;
   const photoId = photo?.id || "";
-  const scene = (SCENES.find(s => `scene:${s.id}` === prefs.bg)?.id || "coach") as SceneId;
+  const scene = (SCENES.find(s => `scene:${s.id}` === prefs.bg)?.id || "plain") as SceneId;
   const pos = prefs.pos[photoId] || { zoom: 1, px: 0.5, py: 0.5 };
   const setPos = (patch: Partial<typeof pos>) => set({ pos: { ...prefs.pos, [photoId]: { ...pos, ...patch } } });
 
@@ -126,7 +132,7 @@ export function ShareTradeModal({ trade, onClose }: { trade: ShareTrade | null; 
   const remove = (id: string) => {
     keep(bgs.filter(b => b.id !== id));
     const { [id]: _gone, ...rest } = prefs.pos;
-    set({ pos: rest, ...(ownId === id ? { bg: "scene:coach" } : {}) });
+    set({ pos: rest, ...(ownId === id ? { bg: START.bg } : {}) });
   };
 
   // Pictures can also be pasted, or dropped anywhere on the window
