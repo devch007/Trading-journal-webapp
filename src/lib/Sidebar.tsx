@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { motion } from "motion/react";
-import { TrendingUp, LayoutGrid, Sparkles, Wallet, Target, Search, PanelLeftClose, PanelLeft, LogOut, Settings, CandlestickChart, Volume2, VolumeX } from "lucide-react";
+import { TrendingUp, LayoutGrid, Sparkles, Wallet, Target, Search, PanelLeftClose, PanelLeft, LogOut, Settings, CandlestickChart, Volume2, VolumeX, CalendarDays, ShieldCheck, FileText } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { soundEnabled, setSoundEnabled } from "./sound";
 
@@ -12,11 +12,14 @@ const SECTIONS = [
     { title: "Overview", icon: LayoutGrid, href: "/dashboard", shortcut: "1" },
     { title: "CFD Trades", icon: TrendingUp, href: "/trades", shortcut: "2" },
     { title: "Futures Journal", icon: CandlestickChart, href: "/futures", shortcut: "0" },
+    { title: "Calendar", icon: CalendarDays, href: "/calendar", shortcut: "6" },
     { title: "Coach", icon: Sparkles, href: "/ai-engine", shortcut: "3" },
   ] },
   { title: "Plan", items: [
     { title: "Accounts", icon: Wallet, href: "/accounts", shortcut: "4" },
     { title: "Goals", icon: Target, href: "/goals", shortcut: "5" },
+    { title: "Rules", icon: ShieldCheck, href: "/rules", shortcut: "7" },
+    { title: "Weekly report", icon: FileText, href: "/report", shortcut: "8" },
   ] },
   { title: "System", items: [
     { title: "Settings", icon: Settings, href: "/settings", shortcut: "9" },

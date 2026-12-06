@@ -54,6 +54,15 @@ export function useKeyboardShortcuts() {
       } else if (e.key === '5') {
         e.preventDefault();
         navigate('/goals');
+      } else if (e.key === '6') {
+        e.preventDefault();
+        navigate('/calendar');
+      } else if (e.key === '7') {
+        e.preventDefault();
+        navigate('/rules');
+      } else if (e.key === '8') {
+        e.preventDefault();
+        navigate('/report');
       } else if (e.key === '9') {
         e.preventDefault();
         navigate('/settings');

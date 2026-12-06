@@ -23,6 +23,7 @@ const Profile = lazy(() => import('./pages/Profile').then(m => ({ default: m.Pro
 const Settings = lazy(() => import('./pages/Settings').then(m => ({ default: m.Settings })));
 const Goals = lazy(() => import('./pages/Goals').then(m => ({ default: m.Goals })));
 const Calendar = lazy(() => import('./pages/Calendar').then(m => ({ default: m.Calendar })));
+const Rules = lazy(() => import('./pages/Rules').then(m => ({ default: m.Rules })));
 const Report = lazy(() => import('./pages/Report').then(m => ({ default: m.Report })));
 const ResetPassword = lazy(() => import('./pages/ResetPassword').then(m => ({ default: m.ResetPassword })));
 const Login = lazy(() => import('./pages/Login').then(m => ({ default: m.Login })));
@@ -94,6 +95,7 @@ export default function App() {
                     <Route path="ai-engine" element={<AIEngine />} />
                     <Route path="futures" element={<Futures />} />
                     <Route path="calendar" element={<Calendar />} />
+                    <Route path="rules" element={<Rules />} />
                     <Route path="report" element={<Report />} />
                     <Route path="settings" element={<Settings />} />
                     <Route path="profile" element={<Profile />} />
