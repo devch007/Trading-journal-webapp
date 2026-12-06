@@ -49,7 +49,7 @@ export function Sidebar({ isMobileOpen, setIsMobileOpen }: SidebarProps) {
   return (
     <aside className={`flex flex-col h-full shrink-0 z-50 select-none border-r fixed inset-y-0 left-0 md:static transition-[width,transform] duration-300 ${slim ? "w-[68px]" : "w-[248px]"} ${isMobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"}`}
       style={{ background: "var(--i-panel)", borderColor: "var(--i-line)", transitionTimingFunction: "var(--i-ease)" }}>
-      <div className={`h-16 flex items-center shrink-0 ${slim ? "justify-center" : "justify-between px-4"}`}>
+      <div className={`h-[72px] flex items-center shrink-0 ${slim ? "justify-center" : "justify-between px-4"}`}>
         <Link to="/dashboard" className="flex items-center gap-2.5 group" aria-label="TradeX home">
           <span className="w-8 h-8 rounded-[10px] flex items-center justify-center text-[14px] transition-transform duration-300 group-hover:rotate-[-8deg] group-hover:scale-105" style={{ background: "var(--i-cta)", color: "var(--i-cta-tx)", fontWeight: 700 }}>X</span>
           {!slim && <span className="text-[18px]" style={{ fontWeight: 600, letterSpacing: "-0.04em", color: "var(--i-tx)" }}>TradeX</span>}

@@ -148,11 +148,11 @@ export function Overview() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="ink flex flex-col min-h-full -mb-16 pb-16">
-        <header className="sticky top-0 z-40 border-b" style={{ borderColor: "var(--i-line)", background: "color-mix(in srgb, var(--i-bg) 82%, transparent)", backdropFilter: "blur(14px)" }}>
-          <div className="max-w-[1240px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-3">
+        <header className="ink-header">
+          <div className="max-w-[1240px] mx-auto px-4 sm:px-8 h-[72px] flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 shrink-0">
               <button className="ink-icon-btn md:hidden -ml-1.5" onClick={() => document.dispatchEvent(new CustomEvent("toggleMobileSidebar"))} aria-label="Menu"><Menu className="w-4 h-4" /></button>
-              <h1 className="text-[19px] ink-grad">Overview</h1>
+              <h1 className="ink-title ink-grad">Overview</h1>
             </div>
             {<div className="min-w-0 overflow-x-auto no-scrollbar"><Seg value={source} onChange={v => setSource(v)} options={[["all", "All"], ["cfd", "CFD"], ["futures", "Futures"]] as const} /></div>}
             <div className="flex items-center gap-2 shrink-0">

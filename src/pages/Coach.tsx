@@ -75,12 +75,12 @@ export function Coach() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="ink flex flex-col -mb-16" style={{ height: 'calc(100% + 4rem)' }}>
-        <header className="shrink-0 border-b" style={{ borderColor: 'var(--i-line)' }}>
-          <div className="max-w-[1240px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-3">
+        <header className="ink-header shrink-0" style={{ position: "relative" }}>
+          <div className="max-w-[1240px] mx-auto px-4 sm:px-8 h-[72px] flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <button className="ink-icon-btn md:hidden -ml-1.5" onClick={() => document.dispatchEvent(new CustomEvent('toggleMobileSidebar'))} aria-label="Menu"><Menu className="w-4 h-4" /></button>
               <Orb size={22} live={coach.busy} />
-              <h1 className="text-[19px] ink-grad">Coach</h1>
+              <h1 className="ink-title ink-grad">Coach</h1>
             </div>
             <div className="flex items-center gap-2.5">
               <Seg value={deep ? 'deep' : 'quick'} onChange={v => { setDeep(v === 'deep'); localStorage.setItem('tradex_coach_depth', v); }} options={[['quick', 'Quick'], ['deep', 'Deep']]} />

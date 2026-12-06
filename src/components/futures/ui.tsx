@@ -77,14 +77,14 @@ export const glow = (color: string, px = 14) => `0 0 ${px}px color-mix(in srgb, 
 export function PageHeader({ title, sub, middle, children }: { title: React.ReactNode; sub?: React.ReactNode; middle?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <header className="ink-header">
-      <div className="max-w-[1240px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-3">
+      <div className="max-w-[1240px] mx-auto px-4 sm:px-8 h-[72px] flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
           <button className="ink-icon-btn md:hidden -ml-1.5 shrink-0" onClick={() => document.dispatchEvent(new CustomEvent('toggleMobileSidebar'))} aria-label="Menu">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
           </button>
           <div className="min-w-0">
-            <h1 className="text-[19px] ink-grad truncate">{title}</h1>
-            {sub && <p className="text-[11.5px] ink-t3 truncate -mt-0.5 hidden sm:block">{sub}</p>}
+            <h1 className="ink-title ink-grad truncate">{title}</h1>
+            {sub && <p className="text-[12.5px] ink-t3 truncate mt-0.5 hidden sm:block">{sub}</p>}
           </div>
         </div>
         {middle && <div className="min-w-0 overflow-x-auto no-scrollbar">{middle}</div>}
