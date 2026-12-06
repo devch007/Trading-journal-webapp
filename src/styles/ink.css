@@ -2,12 +2,12 @@
 @layer theme, base, components, utilities;
 @layer components {
   .ink {
-    --i-bg: #ededed; --i-panel: #ffffff; --i-raised: #fafafa; --i-chip: #f0f0f0; --i-overlay: #ffffff;
-    --i-tx: #111111; --i-tx-2: #525252; --i-tx-3: #6b6b6b; --i-tx-4: #a3a3a3;
-    --i-up: #0e9f6e; --i-down: #d64545; --i-warn: #96591a;
-    --i-violet: #4a35d8; --i-cta: #111111; --i-cta-tx: #fafafa; --i-hi: 17 17 17;
-    --i-line: rgb(var(--i-hi) / .08); --i-line-2: rgb(var(--i-hi) / .18);
-    --i-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 4px 16px rgb(0 0 0 / .05);
+    --i-bg: #f5f4fb; --i-panel: #ffffff; --i-raised: #f8f7fd; --i-chip: #eeecf8; --i-overlay: #ffffff;
+    --i-tx: #14121f; --i-tx-2: #45425a; --i-tx-3: #6a6780; --i-tx-4: #a19eb5;
+    --i-up: #059669; --i-down: #e04444; --i-warn: #a75f10;
+    --i-violet: #5a3df0; --i-cta: #17142b; --i-cta-tx: #ffffff; --i-hi: 34 26 78;
+    --i-line: rgb(var(--i-hi) / .09); --i-line-2: rgb(var(--i-hi) / .2);
+    --i-shadow: 0 1px 2px rgb(40 30 90 / .05), 0 8px 28px rgb(60 44 140 / .07);
     --i-ease: cubic-bezier(.2, .9, .3, 1);
     --i-sans: "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
     --i-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
@@ -71,14 +71,16 @@
   .ink-row { transition: background-color .18s var(--i-ease); cursor: pointer; }
   .ink-row:hover { background: rgb(var(--i-hi) / .035); }
   .ink-dot { width: 9px; height: 9px; border-radius: 99px; background: var(--i-tx); box-shadow: 0 0 0 3px var(--i-panel), 0 0 0 4px var(--i-line-2); flex-shrink: 0; }
-  .ink-backdrop { background: rgb(0 0 0 / .55); backdrop-filter: blur(6px); }
-  .ink-overlay { background: var(--i-overlay); border: 1px solid var(--i-line-2); border-radius: 20px; box-shadow: 0 24px 80px rgb(0 0 0 / .45); }
+  .ink-backdrop { background: rgb(20 16 44 / .45); backdrop-filter: blur(6px); }
+  .ink-overlay { background: var(--i-overlay); border: 1px solid var(--i-line-2); border-radius: 20px; box-shadow: 0 24px 80px rgb(30 22 80 / .22); }
+  .dark .ink-backdrop { background: rgb(0 0 0 / .55); }
+  .dark .ink-overlay { box-shadow: 0 24px 80px rgb(0 0 0 / .45); }
   .ink-scroll { scrollbar-width: thin; scrollbar-color: var(--i-line-2) transparent; }
   .ink-skel { background: linear-gradient(90deg, var(--i-raised), var(--i-chip), var(--i-raised)); background-size: 200% 100%; animation: ink-shimmer 1.4s linear infinite; border-radius: 10px; }
   @keyframes ink-shimmer { to { background-position: -200% 0; } }
 
   /* Ambient depth */
-  .ink { background-image: radial-gradient(1100px 420px at 50% -120px, rgb(var(--i-hi) / .055), transparent 70%); background-repeat: no-repeat; }
+  .ink { background-image: radial-gradient(1100px 460px at 50% -140px, rgb(110 84 255 / .16), transparent 72%), linear-gradient(135deg, rgb(110 84 255 / .05), transparent 50%); background-repeat: no-repeat; }
   .dark .ink { background-image: radial-gradient(1100px 460px at 50% -140px, rgb(132 108 255 / .24), transparent 72%), linear-gradient(135deg, rgb(120 96 255 / .10), transparent 50%); }
   .ink-card { transition: border-color .25s var(--i-ease); }
   .ink-card:hover { border-color: rgb(var(--i-hi) / .13); }

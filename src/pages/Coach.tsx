@@ -43,10 +43,17 @@ export function Coach() {
     const from = Date.now() - Number(range) * 864e5;
     return coach.rows.filter(t => t.at.getTime() >= from);
   }, [coach.rows, range]);
-  // Running P&L, one point per trade in time order
+  // Running P&L, one point per trading day so the curve stays smooth
   const curve = useMemo(() => {
+    const byDay = new Map<string, { at: number; net: number }>();
+    for (const t of shown) {
+      const k = t.at.toDateString();
+      const d = byDay.get(k) || { at: t.at.getTime(), net: 0 };
+      d.net += t.pnl; byDay.set(k, d);
+    }
     let sum = 0;
-    return [...shown].sort((x, y) => x.at.getTime() - y.at.getTime()).map(t => ({ label: t.at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), value: (sum += t.pnl) }));
+    const pts = [...byDay.values()].sort((x, y) => x.at - y.at).map(d => ({ label: new Date(d.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), value: (sum += d.net) }));
+    return pts.length === 1 ? [{ label: 'Start', value: 0 }, ...pts] : pts;
   }, [shown]);
   const days = useMemo(() => {
     const g = byWeekday(shown);
