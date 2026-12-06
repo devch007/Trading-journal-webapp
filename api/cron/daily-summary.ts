@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getSupabaseServerClient } from '../lib/supabaseServer';
-import { dispatchDailySummaryForUser } from '../lib/resendClient';
+import { getSupabaseServerClient } from '../lib/supabaseServer.js';
+import { dispatchDailySummaryForUser } from '../lib/resendClient.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   // 1. Validate Cron Secret if configured (Vercel automatic crons pass Authorization: Bearer <CRON_SECRET>)

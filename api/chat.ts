@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { askCoach, claudeConfigured, coachErrorMessage, CoachMessage } from './lib/claude';
-import { authenticateUserFromHeader } from './lib/supabaseServer';
+import { askCoach, claudeConfigured, coachErrorMessage, type CoachMessage } from './lib/claude.js';
+import { authenticateUserFromHeader } from './lib/supabaseServer.js';
 
 export const config = { maxDuration: 60 };
 

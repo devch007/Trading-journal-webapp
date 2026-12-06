@@ -1,5 +1,5 @@
-import { TradeSummaryStats } from './tradeAnalytics';
-import { askCoach, claudeConfigured } from './claude';
+import { TradeSummaryStats } from './tradeAnalytics.js';
+import { askCoach, claudeConfigured } from './claude.js';
 
 export interface AICoachOutput {
   headline: string;

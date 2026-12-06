@@ -1,5 +1,5 @@
-import { TradeSummaryStats } from './tradeAnalytics';
-import { AICoachOutput } from './aiCoach';
+import { TradeSummaryStats } from './tradeAnalytics.js';
+import { AICoachOutput } from './aiCoach.js';
 
 export interface EmailRenderContext {
   recipientName: string;

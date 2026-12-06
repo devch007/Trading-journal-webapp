@@ -1,7 +1,7 @@
-import { getSupabaseServerClient } from './supabaseServer';
-import { calculateDailyStats, RawTrade } from './tradeAnalytics';
-import { generateAICoachReview } from './aiCoach';
-import { renderDailySummaryEmail } from './emailTemplate';
+import { getSupabaseServerClient } from './supabaseServer.js';
+import { calculateDailyStats, RawTrade } from './tradeAnalytics.js';
+import { generateAICoachReview } from './aiCoach.js';
+import { renderDailySummaryEmail } from './emailTemplate.js';
 
 export interface DispatchSummaryOptions {
   userId: string;

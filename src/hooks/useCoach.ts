@@ -48,7 +48,7 @@ export function useCoach(data: CoachData) {
       });
       const body = await res.json().catch(() => ({}));
       if (res.ok && body.reply) reply = body.reply;
-      else error = body.message || (typeof body.error === 'string' && body.error !== 'API_KEY_REQUIRED' ? body.error : '') || (res.status === 404 ? 'The coach is not available on this build.' : 'The coach is not set up yet. Add the Claude API key on the server.');
+      else error = body.message || (typeof body.error === 'string' && body.error !== 'API_KEY_REQUIRED' ? body.error : '') || (res.status === 404 ? 'The coach is not available on this build.' : `The coach hit a server error (${res.status}). Try again in a moment.`);
     } catch {
       error = 'Could not reach the coach. Check your connection and try again.';
     }
