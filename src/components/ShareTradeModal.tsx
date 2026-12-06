@@ -27,7 +27,8 @@ const readPrefs = (): Prefs => {
   try {
     const p: Prefs = { ...START, ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") };
     // a backdrop that no longer exists falls back to the first picture
-    return p.bg.startsWith("scene:") && !SCENES.some(s => `scene:${s.id}` === p.bg) ? { ...p, bg: START.bg } : p;
+    const gone = (p.bg.startsWith("scene:") && !SCENES.some(s => `scene:${s.id}` === p.bg)) || (p.bg.startsWith("preset:") && !PRESETS.some(x => `preset:${x.id}` === p.bg));
+    return gone ? { ...p, bg: START.bg } : p;
   } catch { return START; }
 };
 const clamp = (v: number) => Math.min(1, Math.max(0, v));

@@ -33,7 +33,7 @@ export const SCENES: { id: SceneId; name: string }[] = [{ id: 'plain', name: 'Cl
 /** Pictures that come with the app, served from /share */
 export const PRESETS: { id: string; name: string; src: string }[] = [
   { id: 'pointing', name: 'Pointing' }, { id: 'shh', name: 'Shh' }, { id: 'vibing', name: 'Vibing' }, { id: 'rich-cat', name: 'Rich cat' },
-  { id: 'boss', name: 'Boss' }, { id: 'fine-cat', name: 'Fine' }, { id: 'lighters', name: 'Lighters' }, { id: 'zen-frog', name: 'Zen frog' },
+  { id: 'boss', name: 'Boss' }, { id: 'fine-cat', name: 'Fine' }, { id: 'lighters', name: 'Lighters' },
 ].map(p => ({ ...p, src: `/share/${p.id}.jpg` }));
 
 /** 'auto' follows the result: green for a win, red for a loss */
