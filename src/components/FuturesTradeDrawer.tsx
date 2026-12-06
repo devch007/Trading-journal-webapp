@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { X, Star, Pencil, Trash2, UploadCloud, Check, ArrowRight, Plus } from "lucide-react";
+import { X, Star, Pencil, Trash2, UploadCloud, Check, ArrowRight, Plus, Sparkles } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { format } from "date-fns";
 import { TRADE_MISTAKES, EMOTION_OPTIONS, FUTURES_SETUPS, getContractSpec } from "../constants/futuresContracts";
 import type { FuturesTrade } from "../types/database";
@@ -32,6 +33,7 @@ export function FuturesTradeDrawer({ trade, onClose, onEdit, onDelete, onSave, f
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (!trade) return;
@@ -79,6 +81,12 @@ export function FuturesTradeDrawer({ trade, onClose, onEdit, onDelete, onSave, f
     if (add.length) { const v = [...tags, ...add]; setTags(v); save({ tags: v }); }
   };
   const win = trade.pnl > 0, loss = trade.pnl < 0;
+  const askCoach = () => {
+    const q = `Review my ${trade.symbol} ${trade.direction === 'LONG' ? 'long' : 'short'} futures trade from ${format(when, 'EEEE, d MMMM yyyy')} at ${format(when, 'HH:mm')}: `
+      + `${trade.contracts} contract${trade.contracts === 1 ? '' : 's'}, in at ${trade.entry}, out at ${trade.exit}, result ${money(trade.pnl)} after fees. What did I do well and what should I change?`;
+    onClose();
+    navigate('/ai-engine?ask=' + encodeURIComponent(q));
+  };
   const accent = win ? 'var(--i-up)' : loss ? 'var(--i-down)' : 'var(--i-tx-3)';
   const tiles: [string, string, string?][] = [
     ['Ticks', signed(trade.ticks), tone(trade.ticks)],
@@ -130,6 +138,7 @@ export function FuturesTradeDrawer({ trade, onClose, onEdit, onDelete, onSave, f
                   <span className={`ink-chip ${win ? 'ink-chip-up' : loss ? 'ink-chip-down' : ''}`}>{win ? 'Win' : loss ? 'Loss' : 'Flat'}</span>
                   <span className="ink-chip ink-tnum">Gross {money(trade.grossPnl)}</span>
                   <span className="ink-chip ink-tnum">Fees ${Number(trade.fees || 0).toFixed(2)}</span>
+                  <button type="button" className="ink-chip ml-auto" onClick={askCoach} title="Ask the coach about this trade"><Sparkles className="w-3 h-3" /> Ask coach</button>
                 </div>
                 <PriceTrack trade={trade} accent={accent} />
               </div>

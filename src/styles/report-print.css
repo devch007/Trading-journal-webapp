@@ -1,0 +1,77 @@
+/*
+ * Weekly report (src/pages/Report.tsx): layout helpers and the print sheet.
+ * Nothing here is inside a cascade layer, so it wins over ink.css and Tailwind,
+ * which are layered.
+ *
+ * The app shell (Layout.tsx, Sidebar.tsx) has no ids or shell-specific classes
+ * to hook on to, so the print rules do not name it. They work from the report
+ * outwards with :has(): every ancestor of .rp-root is unclipped, and every
+ * sibling of an ancestor (sidebar, backdrops, command palette, floating
+ * buttons, toasts, portals) is removed.
+ */
+
+/* Day table columns: day, trades, wins, [bar], net, total. On a phone the bar drops to its own line. */
+.rp-days { grid-template-columns: minmax(52px, 1.1fr) 1fr 1fr 1.5fr 1.5fr; }
+@media (min-width: 640px) {
+  .rp-days { grid-template-columns: 84px 56px 56px minmax(0, 1fr) 92px 92px; }
+}
+.rp-printonly { display: none; }
+
+@page { margin: 14mm 12mm; }
+
+@media print {
+  /* 1. Undo the shell's fixed-height, scrolling, animated wrappers around the report */
+  :has(.rp-root) {
+    display: block !important; position: static !important;
+    width: auto !important; max-width: none !important; height: auto !important; min-height: 0 !important; max-height: none !important;
+    overflow: visible !important; margin: 0 !important; padding: 0 !important;
+    opacity: 1 !important; transform: none !important; filter: none !important;
+    background: #fff !important; background-image: none !important;
+  }
+  /* 2. Drop everything that sits beside the report at any level: the app shell */
+  :has(.rp-root) > :not(:has(.rp-root)):not(.rp-root) { display: none !important; }
+
+  /* Browsers without :has(): hide by visibility instead. The shell may still clip to one page there. */
+  @supports not selector(:has(*)) {
+    body * { visibility: hidden !important; }
+    .rp-root, .rp-root * { visibility: visible !important; }
+    .rp-root { position: absolute !important; left: 0; top: 0; width: 100%; }
+  }
+
+  /* 3. Paper colours whatever the app theme is */
+  .rp-root {
+    --i-bg: #ffffff; --i-panel: #ffffff; --i-raised: #ffffff; --i-chip: #ececec; --i-overlay: #ffffff;
+    --i-tx: #111111; --i-tx-2: #2b2b2b; --i-tx-3: #555555; --i-tx-4: #7a7a7a;
+    --i-up: #0a7a4f; --i-down: #c22a2a; --i-warn: #8a4b06;
+    --i-violet: #111111; --i-cta: #111111; --i-cta-tx: #ffffff; --i-hi: 0 0 0;
+    --i-line: rgb(0 0 0 / .16); --i-line-2: rgb(0 0 0 / .32); --i-shadow: none;
+    display: block !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important;
+    background: #fff !important; background-image: none !important; color: #111 !important;
+    color-scheme: light;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .rp-root .rp-page { max-width: none !important; padding: 0 !important; }
+
+  /* 4. Controls stay on screen only; the print-only copies appear */
+  .rp-root .rp-noprint { display: none !important; }
+  .rp-root .rp-printonly { display: block !important; }
+
+  /* 5. No shadows, glows, blurs or motion; entrances that have not finished must still show */
+  .rp-root *, .rp-root *::before, .rp-root *::after {
+    box-shadow: none !important; text-shadow: none !important; backdrop-filter: none !important;
+    animation: none !important; transition: none !important;
+  }
+  .rp-root .rp-rise { opacity: 1 !important; transform: none !important; }
+  .rp-root .ink-hero::before, .rp-root .ink-hero::after { display: none !important; }
+  .rp-root .ink-grad { background: none !important; color: #111 !important; -webkit-text-fill-color: #111; }
+  .rp-root .ink-overlay { display: none !important; } /* chart hover tips */
+
+  /* 6. Keep cards whole and headings with their content */
+  .rp-root .ink-card, .rp-root .rp-card, .rp-root .ink-note, .rp-root .rp-days { break-inside: avoid; page-break-inside: avoid; }
+  .rp-root h2, .rp-root h3 { break-after: avoid; page-break-after: avoid; }
+  .rp-root .ink-card { border-color: rgb(0 0 0 / .22) !important; border-radius: 10px; }
+  .rp-root .rp-page > * + * { margin-top: 12px !important; }
+  .rp-root .rp-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 8px !important; }
+  .rp-root .rp-tiles .ink-card { padding: 10px 12px !important; }
+  .rp-root .rp-tiles .ink-num { font-size: 18px !important; }
+}

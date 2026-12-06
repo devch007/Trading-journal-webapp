@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence, MotionConfig } from "motion/react";
-import { Plus, ChevronLeft, ChevronRight, Menu, UploadCloud, Check, Database, Sparkles, Trash2, Search } from "lucide-react";
+import { Plus, ChevronLeft, ChevronRight, Menu, UploadCloud, Check, Database, Sparkles, Trash2, Search, Download } from "lucide-react";
 import { format, eachDayOfInterval, isSameDay, addDays, subDays, startOfWeek, endOfWeek } from "date-fns";
 import "../styles/ink.css";
 import { ThemeToggle } from "../components/ThemeToggle";
@@ -14,6 +14,7 @@ import { FuturesImportModal } from "../components/FuturesImportModal";
 import { calculateFuturesIntelligence, gradeTradingDay } from "../lib/futuresMath";
 import { coachDay, FEELING_NAMES } from "../lib/futuresInsights";
 import { findFeeFixes, hasLegacyFees, FEE_PLANS, type FeePlan } from "../lib/futuresImport";
+import { buildFuturesCsv, exportFileName } from "../lib/futuresExport";
 import { getContractSpec } from "../constants/futuresContracts";
 import type { FuturesTrade, FuturesDailyJournal } from "../types/database";
 import { EquityChart } from "../components/futures/EquityChart";
@@ -48,7 +49,12 @@ export function Futures() {
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [editingTrade, setEditingTrade] = useState<FuturesTrade | null>(null);
   const [drawerTrade, setDrawerTrade] = useState<FuturesTrade | null>(null);
-  const [selectedDay, setSelectedDay] = useState<Date>(new Date());
+  // The calendar links here with ?date=yyyy-MM-dd to open the journal on that day
+  const [selectedDay, setSelectedDay] = useState<Date>(() => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(new URLSearchParams(window.location.search).get('date') || '');
+    const d = m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+    return d && !isNaN(d.getTime()) ? d : new Date();
+  });
   const [range, setRange] = useState<Range>("ALL");
 
   const openNew = useCallback(() => { setEditingTrade(null); setIsModalOpen(true); }, []);
@@ -540,6 +546,17 @@ function TradesView({ trades, loading, range, setRange, onOpen, onDelete, accoun
     { label: 'Avg win / loss', value: <><span className="ink-up">{money(intel.avgWin, 0)}</span><span className="ink-t4"> / </span><span className="ink-down">{intel.avgLoss ? money(-Math.abs(intel.avgLoss), 0) : '$0'}</span></>, sub: intel.avgLoss > 0 ? `${(intel.avgWin / intel.avgLoss).toFixed(2)}× payoff` : undefined },
     { label: 'Best / worst', value: <><span className="ink-up">{money(intel.largestWin, 0)}</span><span className="ink-t4"> / </span><span className="ink-down">{intel.largestLoss ? money(-Math.abs(intel.largestLoss), 0) : '$0'}</span></> },
   ];
+  /** Download the trades that pass the current filters, oldest first */
+  const exportCsv = () => {
+    const names = new Map(accounts.map(a => [a.id, a.name] as const));
+    const rows = [...list].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    // The byte order mark makes spreadsheets read accents and symbols in notes correctly
+    const url = URL.createObjectURL(new Blob(['\ufeff' + buildFuturesCsv(rows, { accountNames: names })], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = exportFileName();
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   const groups = useMemo(() => {
     const m = new Map<string, FuturesTrade[]>();
     list.forEach(t => { const k = dayKey(t.date); if (!m.has(k)) m.set(k, []); m.get(k)!.push(t); });
@@ -580,6 +597,7 @@ function TradesView({ trades, loading, range, setRange, onOpen, onDelete, accoun
             </div>
           )}
           <span className="flex-1" />
+          {list.length > 0 && <button className="ink-btn-ghost ink-btn-sm shrink-0 self-start sm:self-auto" onClick={exportCsv} title={`Download ${list.length} trade${list.length === 1 ? '' : 's'} as a CSV file`}><Download className="w-3 h-3" /> Export CSV</button>}
           {list.length > 0 && <button className="text-[12px] ink-t3 inline-flex items-center gap-2 cursor-pointer shrink-0" onClick={() => pick(list.map(t => t.id))}><Tick on={list.every(t => picked.has(t.id))} onClick={() => pick(list.map(t => t.id))} label="Select all" /> Select all</button>}
         </Rise>
       )}

@@ -22,6 +22,8 @@ const AIEngine = lazy(() => import('./pages/Coach').then(m => ({ default: m.Coac
 const Profile = lazy(() => import('./pages/Profile').then(m => ({ default: m.Profile })));
 const Settings = lazy(() => import('./pages/Settings').then(m => ({ default: m.Settings })));
 const Goals = lazy(() => import('./pages/Goals').then(m => ({ default: m.Goals })));
+const Calendar = lazy(() => import('./pages/Calendar').then(m => ({ default: m.Calendar })));
+const Report = lazy(() => import('./pages/Report').then(m => ({ default: m.Report })));
 const ResetPassword = lazy(() => import('./pages/ResetPassword').then(m => ({ default: m.ResetPassword })));
 const Login = lazy(() => import('./pages/Login').then(m => ({ default: m.Login })));
 const Onboarding = lazy(() => import('./pages/Onboarding').then(m => ({ default: m.Onboarding })));
@@ -91,6 +93,8 @@ export default function App() {
                     <Route path="trades" element={<Trades />} />
                     <Route path="ai-engine" element={<AIEngine />} />
                     <Route path="futures" element={<Futures />} />
+                    <Route path="calendar" element={<Calendar />} />
+                    <Route path="report" element={<Report />} />
                     <Route path="settings" element={<Settings />} />
                     <Route path="profile" element={<Profile />} />
                     <Route path="*" element={<Navigate to="/dashboard" replace />} />
