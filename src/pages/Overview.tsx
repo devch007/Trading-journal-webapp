@@ -22,6 +22,7 @@ import { CoachPanel } from "../components/coach/CoachPanel";
 import { Orb, DEFAULT_ASKS, Answer } from "../components/coach/CoachChat";
 import { parseAnswer } from "../components/coach/CoachBlocks";
 import { useDailyReview } from "../hooks/useDailyReview";
+import { BreakdownCard } from "../components/BreakdownCard";
 import { findInsights } from "../lib/coachContext";
 
 type Source = "all" | "cfd" | "futures";
@@ -135,9 +136,11 @@ export function Overview() {
   const lastText = lastAnswer ? parseAnswer(lastAnswer.content).filter(p => p.t === "md").map(p => (p as { text: string }).text).join(" ").replace(/[*#`]/g, "") : "";
   const lead = insights.find(i => i.tone === "warn") || insights[0];
 
-  const weekdays = useMemo(() => WEEKDAYS.map((label, i) => { const l = rows.filter(t => (t.at.getDay() + 6) % 7 === i); return { label, tip: `${label} · ${l.length} trade${l.length === 1 ? "" : "s"}`, value: l.reduce((a, t) => a + t.pnl, 0) }; }), [rows]);
-  const hours = useMemo(() => { const m = new Map<number, number>(); rows.forEach(t => m.set(t.at.getHours(), (m.get(t.at.getHours()) || 0) + t.pnl)); return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([h, v]) => ({ label: String(h).padStart(2, "0"), tip: `${String(h).padStart(2, "0")}:00`, value: v })); }, [rows]);
-  const sessions = useMemo(() => { const m = new Map<string, number>(); rows.forEach(t => { if (t.session) m.set(t.session, (m.get(t.session) || 0) + t.pnl); }); return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value })); }, [rows]);
+  const slice = (label: string, l: typeof rows, long?: string) => ({ label, long, value: l.reduce((a, t) => a + t.pnl, 0), n: l.length, wins: l.filter(t => t.pnl > 0).length });
+  const LONG_DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  const weekdays = useMemo(() => WEEKDAYS.map((label, i) => slice(label, rows.filter(t => (t.at.getDay() + 6) % 7 === i), LONG_DAYS[i])), [rows]);
+  const hours = useMemo(() => { const m = new Map<number, typeof rows>(); rows.forEach(t => { const h = t.at.getHours(); m.set(h, [...(m.get(h) || []), t]); }); return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([h, l]) => slice(String(h).padStart(2, "0"), l, `${String(h).padStart(2, "0")}:00`)); }, [rows]);
+  const sessions = useMemo(() => { const m = new Map<string, typeof rows>(); rows.forEach(t => { if (t.session) m.set(t.session, [...(m.get(t.session) || []), t]); }); return [...m.entries()].map(([k, l]) => slice(k, l)).sort((a, b) => b.value - a.value); }, [rows]);
   const open = (t: Row) => navigate(t.src === "futures" ? "/futures" : "/trades");
   const logTrade = () => (src === "futures" || (src === "all" && cfd.length === 0 && fut.length > 0) ? navigate("/futures") : setLogOpen(true));
   const active = src === "futures" ? [] : violations.filter(v => !dismissed.has(v.ruleId));
@@ -296,9 +299,9 @@ export function Overview() {
 
               {/* When you trade */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                <Card i={5} title="By weekday">{s.n ? <Cols data={weekdays} height={150} /> : <Nothing />}</Card>
-                <Card i={5} title="By hour" right={hours.length ? "entry time" : undefined}>{hours.length ? <Cols data={hours} height={150} labels={hours.length <= 14} /> : <Nothing />}</Card>
-                <Card i={6} className="md:col-span-2 lg:col-span-1" title="By session">{sessions.length ? <HBars labelW={84} data={sessions} /> : <Nothing>Add a session to your trades to see this</Nothing>}</Card>
+                <BreakdownCard i={5} title="By weekday" data={weekdays} onPick={d => askCoach(`How do I trade on ${d.long}s? Show the numbers.`)} />
+                <BreakdownCard i={5} title="By hour" hint="entry time" data={hours} onPick={d => askCoach(`How do I trade around ${d.long}? Show the numbers.`)} />
+                <BreakdownCard i={6} className="md:col-span-2 lg:col-span-1" title="By session" kind="rows" data={sessions} empty="Add a session to your trades to see this" onPick={d => askCoach(`How do I trade the ${d.label} session? Show the numbers.`)} />
               </div>
 
               {/* Split + calendar */}

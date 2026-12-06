@@ -82,8 +82,15 @@
   /* Ambient depth */
   .ink { background-image: radial-gradient(1100px 460px at 50% -140px, rgb(110 84 255 / .16), transparent 72%), linear-gradient(135deg, rgb(110 84 255 / .05), transparent 50%); background-repeat: no-repeat; }
   .dark .ink { background-image: radial-gradient(1100px 460px at 50% -140px, rgb(132 108 255 / .24), transparent 72%), linear-gradient(135deg, rgb(120 96 255 / .10), transparent 50%); }
-  .ink-card { transition: border-color .25s var(--i-ease); }
-  .ink-card:hover { border-color: rgb(var(--i-hi) / .13); }
+  /* Cards: a lit top edge, a faint violet wash from one corner and a soft sheen, so panels are not flat black */
+  .ink-card { transition: border-color .25s var(--i-ease), box-shadow .3s var(--i-ease);
+    background: radial-gradient(130% 90% at 0% 0%, rgb(110 84 255 / .05), transparent 55%), linear-gradient(180deg, #ffffff, #fbfaff); }
+  .ink-card:hover { border-color: rgb(var(--i-hi) / .16); box-shadow: var(--i-shadow), 0 14px 40px rgb(90 61 240 / .08); }
+  .dark .ink-card {
+    background: radial-gradient(120% 85% at 0% 0%, rgb(132 108 255 / .11), transparent 55%), radial-gradient(90% 70% at 100% 100%, rgb(52 226 160 / .035), transparent 60%), linear-gradient(180deg, rgb(255 255 255 / .05), rgb(255 255 255 / .012) 42%), var(--i-panel);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / .08), inset 0 0 0 1px rgb(255 255 255 / .012), 0 10px 34px rgb(0 0 0 / .32); }
+  .dark .ink-card:hover { border-color: rgb(160 140 255 / .26); box-shadow: inset 0 1px 0 rgb(255 255 255 / .1), 0 14px 44px rgb(0 0 0 / .36), 0 0 0 1px rgb(132 108 255 / .06), 0 0 42px rgb(132 108 255 / .07); }
+  .dark .ink-well { background: linear-gradient(180deg, rgb(255 255 255 / .04), rgb(255 255 255 / .008)), var(--i-raised); box-shadow: inset 0 1px 0 rgb(255 255 255 / .045); }
   .ink-hero { position: relative; isolation: isolate; }
   .ink-hero::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
     background-image: radial-gradient(rgb(var(--i-hi) / .09) 1px, transparent 1px); background-size: 18px 18px;
