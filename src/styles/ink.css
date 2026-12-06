@@ -120,6 +120,14 @@
     background: radial-gradient(60% 220% at 12% -60%, color-mix(in srgb, var(--i-violet) 20%, transparent), transparent 70%), color-mix(in srgb, var(--i-bg) 80%, transparent); }
   .ink-header::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; pointer-events: none;
     background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--i-violet) 70%, transparent) 18%, color-mix(in srgb, var(--i-violet) 18%, transparent) 55%, transparent); }
+  /* Share: the one button allowed to show off */
+  .ink-share { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 11px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: #fff; cursor: pointer; position: relative; overflow: hidden;
+    background: linear-gradient(110deg, #7c5cff, #b06bff 45%, #34e2a0); box-shadow: 0 4px 16px rgb(124 92 255 / .38), inset 0 1px 0 rgb(255 255 255 / .28); transition: transform .2s var(--i-ease), box-shadow .25s var(--i-ease); }
+  .ink-share::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / .45) 50%, transparent 70%); transform: translateX(-120%); animation: ink-share-sheen 3.2s ease-in-out infinite; }
+  .ink-share:hover { transform: translateY(-1px) scale(1.04); box-shadow: 0 8px 24px rgb(124 92 255 / .5), inset 0 1px 0 rgb(255 255 255 / .34); }
+  .ink-share:active { transform: scale(.97); }
+  @keyframes ink-share-sheen { 0%, 55% { transform: translateX(-120%); } 85%, 100% { transform: translateX(120%); } }
+  @media (prefers-reduced-motion: reduce) { .ink-share::after { animation: none; } }
   .ink-title { font-size: 24px; line-height: 1.15; font-weight: 600; letter-spacing: -0.035em; padding-bottom: 1px; }
   @media (max-width: 640px) { .ink-title { font-size: 20px; } }
   .ink-page { width: 100%; max-width: 1240px; margin: 0 auto; padding: 24px 16px; }

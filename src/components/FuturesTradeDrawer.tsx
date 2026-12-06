@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { X, Star, Pencil, Trash2, UploadCloud, Check, ArrowRight, Plus, Sparkles } from "lucide-react";
+import { X, Star, Pencil, Trash2, UploadCloud, Check, ArrowRight, Plus, Sparkles, Share2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { format } from "date-fns";
 import { TRADE_MISTAKES, EMOTION_OPTIONS, FUTURES_SETUPS, getContractSpec } from "../constants/futuresContracts";
 import type { FuturesTrade } from "../types/database";
 import { EASE, money, tone, signed, fmtDuration, SideChip, CountUp } from "./futures/ui";
 import { FEELING_NAMES } from "../lib/futuresInsights";
+import { ShareTradeModal } from "./ShareTradeModal";
 
 interface Props {
   trade: FuturesTrade | null;
@@ -50,8 +51,13 @@ export function FuturesTradeDrawer({ trade, onClose, onEdit, onDelete, onSave, f
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trade?.id]);
 
+  const [sharing, setSharing] = useState(false);
+  const sharingRef = useRef(false);
+  sharingRef.current = sharing;
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    // Escape closes the share picture first, then the trade
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !sharingRef.current) onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
@@ -138,7 +144,10 @@ export function FuturesTradeDrawer({ trade, onClose, onEdit, onDelete, onSave, f
                   <span className={`ink-chip ${win ? 'ink-chip-up' : loss ? 'ink-chip-down' : ''}`}>{win ? 'Win' : loss ? 'Loss' : 'Flat'}</span>
                   <span className="ink-chip ink-tnum">Gross {money(trade.grossPnl)}</span>
                   <span className="ink-chip ink-tnum">Fees ${Number(trade.fees || 0).toFixed(2)}</span>
-                  <button type="button" className="ink-chip ml-auto" onClick={askCoach} title="Ask the coach about this trade"><Sparkles className="w-3 h-3" /> Ask coach</button>
+                  <span className="ml-auto flex items-center gap-1.5">
+                    <button type="button" className="ink-chip" onClick={askCoach} title="Ask the coach about this trade"><Sparkles className="w-3 h-3" /> Ask coach</button>
+                    <button type="button" className="ink-share" onClick={() => setSharing(true)} title="Make a picture of this trade to share"><Share2 className="w-3 h-3" /> Share</button>
+                  </span>
                 </div>
                 <PriceTrack trade={trade} accent={accent} />
               </div>
@@ -235,6 +244,11 @@ export function FuturesTradeDrawer({ trade, onClose, onEdit, onDelete, onSave, f
           )}
         </AnimatePresence>
       </motion.aside>
+      <ShareTradeModal onClose={() => setSharing(false)} trade={sharing ? {
+        id: trade.id, symbol: trade.symbol, name: spec?.name, side: trade.direction === 'SHORT' ? 'Short' : 'Long', size: `× ${trade.contracts}`,
+        date: new Date(trade.date), pnl: trade.pnl, entry: String(trade.entry), exit: String(trade.exit), ticks: trade.ticks, r: trade.rMultiple ?? null,
+        held: trade.durationMinutes != null ? fmtDuration(trade.durationMinutes) : undefined, setup: trade.setup || undefined,
+      } : null} />
     </>
   );
 }
