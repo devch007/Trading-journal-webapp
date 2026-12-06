@@ -197,7 +197,9 @@ export function drawTradeCard(canvas: HTMLCanvasElement, t: ShareTrade, o: Share
     const lines = wrap(ctx, o.caption, maxW).slice(0, 3);
     const bh = lines.length * 56 + 52, bw = Math.min(maxW, Math.max(...lines.map(l => ctx.measureText(l).width))) + 64, bx = P + r * 2 + 40;
     // Sits just above the footer line, and never over the numbers
-    const by = Math.max(y, H - 132 - 38 - bh);
+    const low = H - 132 - 38 - bh;
+    // With few numbers on the card, the line sits in the middle of the free space instead of leaving a hole
+    const by = low - y > 220 ? Math.round(y + (low + 38 - y - bh) / 2 + bh / 2) : Math.max(y, low);
     const cy = by + bh - r;
     face(ctx, cx, cy, r, win ? 'happy' : loss ? 'sad' : 'flat');
     round(ctx, bx, by, bw, bh, 34); ctx.fillStyle = 'rgba(255,255,255,.07)'; ctx.fill(); ctx.strokeStyle = 'rgba(143,123,255,.45)'; ctx.lineWidth = 2; ctx.stroke();

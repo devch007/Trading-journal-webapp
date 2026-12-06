@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { motion, AnimatePresence, MotionConfig } from "motion/react";
 import { useSearchParams, useNavigate } from "react-router-dom";
-import { Plus, UploadCloud, Download, Trash2, Tag, X, Layers, Search, Check, KeyRound, MessageCircle, CalendarDays } from "lucide-react";
+import { Plus, UploadCloud, Download, Trash2, Tag, X, Layers, Search, Check, KeyRound, MessageCircle, CalendarDays, Share2 } from "lucide-react";
 import { format } from "date-fns";
 import "../styles/ink.css";
 import { ThemeToggle } from "../components/ThemeToggle";
@@ -14,6 +14,8 @@ import { analyzeTradeScreenshot, getAiApiKey, setAiApiKey, getGeminiApiKey, setG
 import { play } from "../lib/sound";
 import { tradesToCsv, parseTradesCsv, parseCsvDate, splitDuplicates, tradeKey, rowKey, type CsvTradeRow, type CsvIssue } from "../lib/cfdCsv";
 import { EASE, money, tone, grad, Rise, CountUp, Seg, Field, Modal, PageHeader, DayHeader, SymbolBadge, EmptyArt } from "../components/futures/ui";
+import { ShareTradeModal } from "../components/ShareTradeModal";
+import type { ShareTrade } from "../lib/shareCard";
 
 type Range = "7D" | "30D" | "90D" | "ALL";
 type Side = "ALL" | "BUY" | "SELL";
@@ -21,7 +23,7 @@ type Row = { t: Trade; d: Date; pnl: number };
 
 const RANGES = [["7D", "7D"], ["30D", "30D"], ["90D", "90D"], ["ALL", "All"]] as const;
 const SIDES = [["ALL", "All"], ["BUY", "Buy"], ["SELL", "Sell"]] as const;
-const COLS = "grid-cols-[18px_60px_1.3fr_1.4fr_80px_1.6fr_150px_28px]";
+const COLS = "grid-cols-[18px_60px_1.3fr_1.4fr_80px_1.6fr_150px_62px]";
 
 const tagsOf = (t: Trade): string[] => (Array.isArray(t.tags) ? t.tags : t.tag ? [t.tag] : []);
 const isBuy = (t: Trade) => t.action?.toUpperCase() === "BUY";
@@ -415,6 +417,13 @@ export function Trades() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  const [sharing, setSharing] = useState<ShareTrade | null>(null);
+  const shareOf = (row: { t: any; d: Date; pnl: number }): ShareTrade => ({
+    id: String(row.t.id), symbol: row.t.symbol || '—', side: isBuy(row.t) ? 'Buy' : 'Sell', size: row.t.size ? (/[a-z]/i.test(String(row.t.size)) ? String(row.t.size) : `${row.t.size} lot${Number(row.t.size) === 1 ? '' : 's'}`) : undefined, date: row.d, pnl: row.pnl,
+    entry: row.t.entry ? String(row.t.entry) : undefined, exit: row.t.exit ? String(row.t.exit) : undefined,
+    held: row.t.duration && row.t.duration !== '—' ? String(row.t.duration) : undefined, setup: row.t.strategy || undefined,
+  });
+
   const askCoach = (r: Row) => navigate("/ai-engine?ask=" + encodeURIComponent(coachQuestion(r.t, r.d, r.pnl)));
 
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -540,6 +549,7 @@ export function Trades() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="ink flex flex-col min-h-full -mb-16 pb-16">
+        <ShareTradeModal trade={sharing} onClose={() => setSharing(null)} />
         <PageHeader title="CFD trades" sub={selectedAccount ? `${selectedAccount.firm} — ${selectedAccount.name}` : undefined}>
           <button className="ink-btn-ghost" onClick={handleImportClick} disabled={isExtracting} title="Import trades from a CSV file or a screenshot of your broker history">
             <UploadCloud className="w-3.5 h-3.5" />
@@ -739,7 +749,10 @@ export function Trades() {
                               <span className={`block ink-num text-[14px] ${tone(pnl)}`}>{money(pnl)}</span>
                               <span className="block h-[3px] rounded-full mt-1.5 ml-auto" style={{ width: `${Math.max(4, frac * 100)}%`, background: grad(tc, 'left') }} />
                             </span>
-                            <button type="button" className="ink-icon-btn -mr-1.5" onClick={e => { e.stopPropagation(); askCoach(row); }} title="Ask coach about this trade" aria-label={`Ask coach about this ${t.symbol} trade`}><MessageCircle className="w-3.5 h-3.5" /></button>
+                            <span className="flex items-center justify-end -mr-1.5">
+                              <button type="button" className="ink-icon-btn" onClick={e => { e.stopPropagation(); askCoach(row); }} title="Ask coach about this trade" aria-label={`Ask coach about this ${t.symbol} trade`}><MessageCircle className="w-3.5 h-3.5" /></button>
+                              <button type="button" className="ink-icon-btn ink-share-ic" onClick={e => { e.stopPropagation(); setSharing(shareOf(row)); }} title="Make a picture of this trade to share" aria-label={`Share this ${t.symbol} trade`}><Share2 className="w-3.5 h-3.5" /></button>
+                            </span>
                           </div>
                           {/* mobile */}
                           <div className="md:hidden flex items-center gap-3 px-4 py-3">
@@ -754,6 +767,7 @@ export function Trades() {
                               <span className="block text-[11px] ink-t3 ink-tnum">{t.size || '1.0 Lot'}</span>
                             </span>
                             <button type="button" className="ink-icon-btn -mr-2 shrink-0" onClick={e => { e.stopPropagation(); askCoach(row); }} title="Ask coach about this trade" aria-label={`Ask coach about this ${t.symbol} trade`}><MessageCircle className="w-3.5 h-3.5" /></button>
+                            <button type="button" className="ink-icon-btn ink-share-ic -mr-2 shrink-0" onClick={e => { e.stopPropagation(); setSharing(shareOf(row)); }} title="Make a picture of this trade to share" aria-label={`Share this ${t.symbol} trade`}><Share2 className="w-3.5 h-3.5" /></button>
                           </div>
                         </div>
                       );
