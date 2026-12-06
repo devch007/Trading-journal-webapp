@@ -45,7 +45,8 @@ export function Overview() {
   const { accounts: futAccounts } = useFuturesAccounts();
   const violations = useRuleViolations(selectedAccount, cfd);
 
-  const [source, setSource] = useState<Source>("all");
+  const [source, setSourceState] = useState<Source>(() => { const v = localStorage.getItem("tradex_overview_mode"); return v === "cfd" || v === "futures" ? v : "all"; });
+  const setSource = (v: Source) => { setSourceState(v); localStorage.setItem("tradex_overview_mode", v); };
   const [range, setRange] = useState<Range>("ALL");
   const [month, setMonth] = useState(new Date());
   const [logOpen, setLogOpen] = useState(false);
@@ -66,7 +67,8 @@ export function Overview() {
     return [...a, ...b].filter(t => !isNaN(t.at.getTime())).sort((x, y) => x.at.getTime() - y.at.getTime());
   }, [cfd, fut]);
   const both = cfd.length > 0 && fut.length > 0;
-  const src: Source = both ? source : "all";
+  const src: Source = source;
+  const modeName = src === "cfd" ? "CFD" : src === "futures" ? "Futures" : "";
   const scoped = useMemo(() => (src === "all" ? all : all.filter(t => t.src === src)), [all, src]);
   const rows = useMemo(() => {
     if (range === "ALL") return scoped;
@@ -121,7 +123,11 @@ export function Overview() {
 
   const coachData = useMemo(() => ({ cfd, fut, journals: dailyJournals, cfdAccounts, futAccounts, name }), [cfd, fut, dailyJournals, cfdAccounts, futAccounts, name]);
   const coach = useCoach(coachData);
-  const review = useDailyReview(coachData, coach.rows, !cfdLoading && !futLoading);
+  const shownCfdAccounts = src === "futures" ? [] : cfdAccounts;
+  const shownFutAccounts = src === "cfd" ? [] : futAccounts;
+  const reviewData = useMemo(() => (src === "all" ? coachData : { ...coachData, cfd: src === "cfd" ? cfd : [], fut: src === "futures" ? fut : [], journals: src === "futures" ? dailyJournals : [], cfdAccounts: shownCfdAccounts, futAccounts: shownFutAccounts }), [coachData, src]);
+  const reviewRows = useMemo(() => (src === "all" ? coach.rows : coach.rows.filter(t => t.src === src)), [coach.rows, src]);
+  const review = useDailyReview(reviewData, reviewRows, !cfdLoading && !futLoading, src);
   const insights = useMemo(() => { const ids = new Set(rows.map(t => t.id)); return findInsights(coach.rows.filter(t => ids.has(t.id))); }, [rows, coach.rows]);
   const asks = useMemo(() => [...insights.slice(0, 2).map(i => i.ask), ...DEFAULT_ASKS].slice(0, 4), [insights]);
   const askCoach = (q?: string) => { setCoachOpen(true); if (q && q.trim()) { coach.send(q); setAsk(""); } };
@@ -133,8 +139,8 @@ export function Overview() {
   const hours = useMemo(() => { const m = new Map<number, number>(); rows.forEach(t => m.set(t.at.getHours(), (m.get(t.at.getHours()) || 0) + t.pnl)); return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([h, v]) => ({ label: String(h).padStart(2, "0"), tip: `${String(h).padStart(2, "0")}:00`, value: v })); }, [rows]);
   const sessions = useMemo(() => { const m = new Map<string, number>(); rows.forEach(t => { if (t.session) m.set(t.session, (m.get(t.session) || 0) + t.pnl); }); return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value })); }, [rows]);
   const open = (t: Row) => navigate(t.src === "futures" ? "/futures" : "/trades");
-  const logTrade = () => (src === "futures" || (cfd.length === 0 && fut.length > 0) ? navigate("/futures") : setLogOpen(true));
-  const active = violations.filter(v => !dismissed.has(v.ruleId));
+  const logTrade = () => (src === "futures" || (src === "all" && cfd.length === 0 && fut.length > 0) ? navigate("/futures") : setLogOpen(true));
+  const active = src === "futures" ? [] : violations.filter(v => !dismissed.has(v.ruleId));
 
   return (
     <MotionConfig reducedMotion="user">
@@ -145,7 +151,7 @@ export function Overview() {
               <button className="ink-icon-btn md:hidden -ml-1.5" onClick={() => document.dispatchEvent(new CustomEvent("toggleMobileSidebar"))} aria-label="Menu"><Menu className="w-4 h-4" /></button>
               <h1 className="text-[19px] ink-grad">Overview</h1>
             </div>
-            {both && <div className="min-w-0 overflow-x-auto no-scrollbar"><Seg value={source} onChange={v => setSource(v)} options={[["all", "All"], ["cfd", "CFD"], ["futures", "Futures"]] as const} /></div>}
+            {<div className="min-w-0 overflow-x-auto no-scrollbar"><Seg value={source} onChange={v => setSource(v)} options={[["all", "All"], ["cfd", "CFD"], ["futures", "Futures"]] as const} /></div>}
             <div className="flex items-center gap-2 shrink-0">
               <button className="ink-btn" onClick={logTrade}><Plus className="w-3.5 h-3.5" /><span className="hidden sm:inline">Log trade</span></button>
               <div className="hidden md:block"><ThemeToggle /></div>
@@ -180,16 +186,20 @@ export function Overview() {
             <div>
               <span className="ink-chip">{format(now, "EEEE, MMM d")}</span>
               <h2 className="text-[30px] sm:text-[40px] leading-none mt-3"><span className="ink-grad">Good {hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}, {name}.</span><br />
-                <span className="ink-t3">{all.length === 0 ? "Let's log your first trade." : todayRows.length ? <>Today you're <span className={tone(todayNet)}>{todayNet >= 0 ? "up" : "down"} {money(Math.abs(todayNet), 0).replace("+", "")}</span>.</> : last7 ? <>Last 7 days: <span className={tone(last7)}>{money(last7, 0)}</span>.</> : "No trades this week yet."}</span></h2>
+                <span className="ink-t3">{scoped.length === 0 ? (modeName ? `No ${modeName} trades yet.` : "Let's log your first trade.") : todayRows.length ? <>Today you're <span className={tone(todayNet)}>{todayNet >= 0 ? "up" : "down"} {money(Math.abs(todayNet), 0).replace("+", "")}</span>.</> : last7 ? <>Last 7 days: <span className={tone(last7)}>{money(last7, 0)}</span>.</> : "No trades this week yet."}</span></h2>
             </div>
-            {all.length > 0 && <Seg value={range} onChange={v => setRange(v)} options={RANGES} />}
+            {scoped.length > 0 && <Seg value={range} onChange={v => setRange(v)} options={RANGES} />}
           </Rise>
 
-          {all.length === 0 ? (
-            <Rise i={1} className="ink-card py-14 px-6 text-center">
-              <h3 className="text-[17px]">Your overview fills in from your trades</h3>
-              <p className="text-[13px] ink-t3 mt-1.5 max-w-md mx-auto">Log a trade or import your broker file and this page shows your equity, your best days and where your money comes from.</p>
-              <div className="flex items-center justify-center gap-2 mt-5"><button className="ink-btn" onClick={() => setLogOpen(true)}><Plus className="w-3.5 h-3.5" /> Log a CFD trade</button><button className="ink-btn-ghost" onClick={() => navigate("/futures")}>Open Futures journal</button></div>
+          {scoped.length === 0 ? (
+            <Rise i={1} key={src} className="ink-card py-14 px-6 text-center">
+              <h3 className="text-[17px]">{modeName ? `No ${modeName} trades yet` : "Your overview fills in from your trades"}</h3>
+              <p className="text-[13px] ink-t3 mt-1.5 max-w-md mx-auto">{modeName ? `Log or import a ${modeName} trade and this view shows its equity, best days and where the money comes from.${all.length ? " Your other trades are under All." : ""}` : "Log a trade or import your broker file and this page shows your equity, your best days and where your money comes from."}</p>
+              <div className="flex items-center justify-center gap-2 mt-5 flex-wrap">
+                {src !== "futures" && <button className="ink-btn" onClick={() => setLogOpen(true)}><Plus className="w-3.5 h-3.5" /> Log a CFD trade</button>}
+                {src !== "cfd" && <button className={src === "futures" ? "ink-btn" : "ink-btn-ghost"} onClick={() => navigate("/futures")}>Open Futures journal</button>}
+                {modeName && all.length > 0 && <button className="ink-btn-ghost" onClick={() => setSource("all")}>Show all trades</button>}
+              </div>
             </Rise>
           ) : (
             <>
@@ -197,7 +207,7 @@ export function Overview() {
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                 <Rise i={1} className={`ink-card ink-hero lg:col-span-2 overflow-hidden ${s.n ? (s.net >= 0 ? "ink-hero-up" : "ink-hero-down") : ""}`}>
                   <div className="p-5 sm:p-6 pb-0">
-                    <div className="flex items-baseline justify-between"><span className="ink-label">Net P&L</span><span className="text-[12px] ink-t3 ink-tnum">{hoverEq ? hoverEq.label : `${s.n} trade${s.n === 1 ? "" : "s"}`}</span></div>
+                    <div className="flex items-baseline justify-between"><span className="ink-label">Net P&L{modeName ? ` · ${modeName}` : ""}</span><span className="text-[12px] ink-t3 ink-tnum">{hoverEq ? hoverEq.label : `${s.n} trade${s.n === 1 ? "" : "s"}`}</span></div>
                     <div className={`text-[44px] sm:text-[52px] ink-num leading-none mt-3 transition-colors duration-300 ${tone(shownEq)}`}><CountUp value={shownEq} format={v => money(v)} duration={hoverEq ? 0.35 : 0.6} /></div>
                     <div className="flex flex-wrap gap-2 mt-5">
                       <Kpi label="Win rate" value={`${s.winRate}%`} />
@@ -217,7 +227,7 @@ export function Overview() {
                     <span className="ink-label">Today</span>
                     <div className={`text-[32px] ink-num leading-none mt-3 ${todayRows.length ? tone(todayNet) : "ink-t4"}`}>{todayRows.length ? <CountUp value={todayNet} format={v => money(v)} /> : "$0.00"}</div>
                     <p className="text-[12px] ink-t3 mt-2.5">{todayRows.length ? `${todayRows.length} trade${todayRows.length === 1 ? "" : "s"} · ${todayRows.filter(t => t.pnl > 0).length} won` : "No trades yet today."}</p>
-                    <button className="ink-btn-ghost ink-btn-sm mt-4" onClick={() => navigate(fut.length && src !== "cfd" ? "/futures" : "/trades")}>Open journal <ArrowUpRight className="w-3 h-3" /></button>
+                    <button className="ink-btn-ghost ink-btn-sm mt-4" onClick={() => navigate(src === "futures" || (src === "all" && fut.length && !cfd.length) ? "/futures" : src === "cfd" || !fut.length ? "/trades" : "/calendar")}>Open journal <ArrowUpRight className="w-3 h-3" /></button>
                   </Rise>
                   <Card i={3} title="This week" right={<span className={`ink-num ${tone(weekNet)}`}>{weekNet ? money(weekNet, 0) : "—"}</span>}>
                     <Cols data={week.map(d => ({ label: format(d, "EEEEE"), tip: format(d, "EEE, MMM d"), value: allDays.get(dk(d))?.pnl || 0 }))} height={104} />
@@ -231,7 +241,7 @@ export function Overview() {
                   <div className="flex items-center gap-3 flex-wrap">
                     <Orb size={26} live={review.busy} />
                     <div className="min-w-0 flex-1">
-                      <h3 className="text-[15px] leading-tight">Daily review</h3>
+                      <h3 className="text-[15px] leading-tight">Daily review{modeName ? ` · ${modeName}` : ""}</h3>
                       <p className="text-[11.5px] ink-t3 mt-0.5">{review.busy ? "Writing it now" : review.label ? `${review.label}${review.isToday ? ", so far" : ""}` : "Written by your coach after each trading day"}</p>
                     </div>
                     {review.tradedToday && !review.isToday && <button className="ink-btn-ghost ink-btn-sm" disabled={review.busy} onClick={review.reviewToday}>Review today so far</button>}
@@ -354,7 +364,7 @@ export function Overview() {
                         <span className="text-[12px] ink-t3 ink-tnum w-[44px] sm:w-[88px] shrink-0"><span className="hidden sm:inline">{format(t.at, "MMM d · ")}</span>{format(t.at, "HH:mm")}</span>
                         <span className="text-[13px] min-w-0 truncate" style={{ fontWeight: 600 }}>{t.symbol}</span>
                         <span className={`ink-chip ${t.long ? "ink-chip-up" : "ink-chip-down"}`}>{t.long ? "Long" : "Short"}</span>
-                        {both && <span className="ink-chip hidden sm:inline-flex">{t.src === "cfd" ? "CFD" : "Futures"}</span>}
+                        {both && src === "all" && <span className="ink-chip hidden sm:inline-flex">{t.src === "cfd" ? "CFD" : "Futures"}</span>}
                         <span className="flex-1" />
                         <span className="text-right w-[92px] sm:w-[120px] shrink-0">
                           <span className={`block text-[14px] ink-num ${tone(t.pnl)}`}>{money(t.pnl)}</span>
@@ -366,9 +376,9 @@ export function Overview() {
                 </Rise>
 
                 <Card i={10} title="Accounts" right={<button className="inline-flex items-center gap-1 cursor-pointer hover:opacity-80" onClick={() => navigate("/accounts")}>Manage <ArrowUpRight className="w-3 h-3" /></button>}>
-                  {cfdAccounts.length + futAccounts.length === 0 ? <Nothing>Add an account to track its balance and limits</Nothing> : (
+                  {shownCfdAccounts.length + shownFutAccounts.length === 0 ? <Nothing>Add an account to track its balance and limits</Nothing> : (
                     <div className="space-y-2.5">
-                      {futAccounts.map(a => {
+                      {shownFutAccounts.map(a => {
                         const r = accountRisk(a, fut); const lim = hasLimits(a);
                         const col = r.status === "ok" ? UP : r.status === "warn" ? "var(--i-warn)" : DOWN;
                         return (
@@ -379,7 +389,7 @@ export function Overview() {
                           </button>
                         );
                       })}
-                      {cfdAccounts.slice(0, 4).map(a => {
+                      {shownCfdAccounts.slice(0, 4).map(a => {
                         const pnl = cfd.filter(t => t.accountId === a.id).reduce((x, t) => x + (Number(t.pnl) || 0), 0);
                         return (
                           <button key={a.id} onClick={() => navigate("/accounts")} className="ink-well w-full text-left px-3.5 py-3 cursor-pointer">

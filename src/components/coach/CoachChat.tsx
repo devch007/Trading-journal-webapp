@@ -5,12 +5,29 @@ import type { Coach } from '../../hooks/useCoach';
 import { EASE } from '../futures/ui';
 import { parseAnswer, ChartBlock, StatsBlock, OptionsBlock } from './CoachBlocks';
 
-/** The coach's mark: a soft green orb that breathes while it is thinking */
+/** The coach: a soft green orb with a small friendly face. It blinks, and looks around while it is thinking. */
 export function Orb({ size = 28, live = false }: { size?: number; live?: boolean }) {
+  const ink = 'color-mix(in srgb, var(--i-up) 22%, #06140e)';
+  const big = size >= 30;
   return (
     <span className="relative inline-flex shrink-0" style={{ width: size, height: size }} aria-hidden>
       {live && <motion.span className="absolute inset-0 rounded-full" style={{ background: 'var(--i-up)' }} animate={{ scale: [1, 1.7], opacity: [0.35, 0] }} transition={{ duration: 1.6, repeat: Infinity, ease: 'easeOut' }} />}
-      <span className="absolute inset-0 rounded-full" style={{ background: 'radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--i-up) 55%, white), var(--i-up) 55%, color-mix(in srgb, var(--i-up) 55%, black))', boxShadow: '0 0 18px color-mix(in srgb, var(--i-up) 35%, transparent), inset 0 1px 1px rgba(255,255,255,.35)' }} />
+      <motion.span className="absolute inset-0 rounded-full" style={{ background: 'radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--i-up) 55%, white), var(--i-up) 55%, color-mix(in srgb, var(--i-up) 55%, black))', boxShadow: '0 0 18px color-mix(in srgb, var(--i-up) 35%, transparent), inset 0 1px 1px rgba(255,255,255,.35)' }}
+        animate={live ? { y: [0, -size * 0.05, 0] } : { y: 0 }} transition={live ? { duration: 1.1, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.2 }}>
+        <svg viewBox="0 0 40 40" className="absolute inset-0 w-full h-full overflow-visible">
+          {/* eyes: blink now and then, glance side to side while thinking */}
+          <motion.g animate={live ? { x: [0, 2.2, 0, -2.2, 0] } : { x: 0 }} transition={live ? { duration: 2.4, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.3 }}>
+            <motion.g style={{ transformOrigin: '20px 18px' }} animate={{ scaleY: [1, 1, 0.12, 1, 1] }} transition={{ duration: 4.2, times: [0, 0.9, 0.94, 0.98, 1], repeat: Infinity }}>
+              <ellipse cx="14" cy="18" rx={big ? 2.3 : 2.7} ry={big ? 3.1 : 3.4} fill={ink} />
+              <ellipse cx="26" cy="18" rx={big ? 2.3 : 2.7} ry={big ? 3.1 : 3.4} fill={ink} />
+              {big && <><circle cx="14.8" cy="16.8" r="0.9" fill="#fff" opacity=".9" /><circle cx="26.8" cy="16.8" r="0.9" fill="#fff" opacity=".9" /></>}
+            </motion.g>
+          </motion.g>
+          {/* smile, with a little blush on the larger sizes */}
+          <path d={live ? 'M17.4 26.2 Q20 27.6 22.6 26.2' : 'M15.8 25 Q20 29.4 24.2 25'} fill="none" stroke={ink} strokeWidth={big ? 1.7 : 2.1} strokeLinecap="round" />
+          {big && <><ellipse cx="9.6" cy="23.6" rx="2.6" ry="1.5" fill="#ff8fa3" opacity=".45" /><ellipse cx="30.4" cy="23.6" rx="2.6" ry="1.5" fill="#ff8fa3" opacity=".45" /></>}
+        </svg>
+      </motion.span>
     </span>
   );
 }

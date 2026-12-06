@@ -74,7 +74,7 @@ export function Line({ data, height = 150, fmt }: { data: { label: string; value
           <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={color} stopOpacity=".28" /><stop offset="1" stopColor={color} stopOpacity="0" /></linearGradient></defs>
           <line x1={P} x2={W - P} y1={y(0)} y2={y(0)} stroke="var(--i-line-2)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
           <motion.path d={`${path} L${x(data.length - 1)},${y(lo)} L${x(0)},${y(lo)} Z`} fill={`url(#${id})`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.6, delay: 0.25 }} />
-          <motion.path d={path} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.8, ease: EASE }} />
+          <motion.path d={path} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.5, ease: EASE }} />
         </svg>
         {cur && at != null && (<>
           <span className="absolute top-0 bottom-0 w-px pointer-events-none" style={{ left: `${(x(at) / W) * 100}%`, background: 'var(--i-line-2)' }} />
