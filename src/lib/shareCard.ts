@@ -117,6 +117,40 @@ function paintScene(ctx: Ctx, W: number, H: number, id: SceneId, mood: Mood, fx:
   }
 }
 
+/**
+ * The deep version of a picture's own main colour, as "r,g,b", for the side the words sit on.
+ * Colourful pixels count for more than grey ones, so a red stadium gives maroon rather than mud.
+ */
+const tints = new WeakMap<object, string>();
+function tintOf(photo: CanvasImageSource): string {
+  const seen = tints.get(photo as object);
+  if (seen) return seen;
+  let out = '11,10,18';
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 32;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    if (x) {
+      x.drawImage(photo, 0, 0, 32, 32);
+      const d = x.getImageData(0, 0, 32, 32).data;
+      let R = 0, G = 0, B = 0, n = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+        const wgt = 0.05 + (mx ? (mx - mn) / mx : 0) * (mx / 255);
+        R += d[i] * wgt; G += d[i + 1] * wgt; B += d[i + 2] * wgt; n += wgt;
+      }
+      const r = R / n / 255, g = G / n / 255, b = B / n / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), dl = mx - mn;
+      const h = !dl ? 0 : mx === r ? ((g - b) / dl + 6) % 6 : mx === g ? (b - r) / dl + 2 : (r - g) / dl + 4;
+      const sat = Math.min(0.62, Math.max(dl < 0.04 ? 0.06 : 0.34, mx ? dl / mx : 0)), l = 0.115;
+      // back from hue, saturation and lightness to red, green, blue
+      const ch = (1 - Math.abs(2 * l - 1)) * sat, xx = ch * (1 - Math.abs((h % 2) - 1)), m = l - ch / 2;
+      const [r1, g1, b1] = h < 1 ? [ch, xx, 0] : h < 2 ? [xx, ch, 0] : h < 3 ? [0, ch, xx] : h < 4 ? [0, xx, ch] : h < 5 ? [xx, 0, ch] : [ch, 0, xx];
+      out = [r1, g1, b1].map(v => Math.round((v + m) * 255)).join(',');
+    }
+  } catch { /* a picture that cannot be read keeps the plain dark side */ }
+  tints.set(photo as object, out);
+  return out;
+}
+
 const moodOf = (pnl: number): Mood => (pnl > 0 ? 'happy' : pnl < 0 ? 'sad' : 'flat');
 
 /** A small square preview of a built-in scene, for the picker */
@@ -138,8 +172,10 @@ export function drawCard(canvas: HTMLCanvasElement, t: ShareTrade, o: CardOption
   ctx.textBaseline = 'middle';
 
   // backdrop: the words get a plain dark side, the picture gets the right side
-  const BG = '11,10,18';
+  // with a picture, that side takes the picture's own colour instead of plain black
+  const BG = o.photo && o.photoW && o.photoH ? tintOf(o.photo) : '11,10,18';
   ctx.fillStyle = `rgb(${BG})`; ctx.fillRect(0, 0, W, H);
+  if (BG !== '11,10,18') glow(ctx, 0, 0, W * 0.28, `rgb(${BG.split(',').map(v => Math.min(255, Number(v) * 2.4 + 14)).join(',')})`, 0.55);
   if (o.photo && o.photoW && o.photoH) {
     // where the picture goes: the right side when wide, the lower right when portrait
     const [ax, ay, fx, fy] = o.shape === 'wide' ? [0.3, 0, 0.3, 0] : o.shape === 'square' ? [0.36, 0.14, 0.24, 0.16] : [0.34, 0.42, 0.3, 0.16];

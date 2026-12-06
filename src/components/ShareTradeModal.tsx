@@ -87,7 +87,7 @@ export function ShareTradeModal({ trade, onClose }: { trade: ShareTrade | null; 
   const photo = own ? { id: own.id, url: own.url } : preset ? { id: `preset:${preset.id}`, url: preset.src } : undefined;
   const photoId = photo?.id || "";
   const scene = (SCENES.find(s => `scene:${s.id}` === prefs.bg)?.id || "plain") as SceneId;
-  const pos = prefs.pos[photoId] || { zoom: 1, px: 0.5, py: 0.5 };
+  const pos = prefs.pos[photoId] || { zoom: 1, px: 0.5, py: 0.25 };
   const setPos = (patch: Partial<typeof pos>) => set({ pos: { ...prefs.pos, [photoId]: { ...pos, ...patch } } });
 
   useEffect(() => {
