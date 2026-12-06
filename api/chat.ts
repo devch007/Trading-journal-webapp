@@ -1,4 +1,13 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { askCoach, claudeConfigured, coachErrorMessage, CoachMessage } from './lib/claude';
+import { authenticateUserFromHeader } from './lib/supabaseServer';
+
+export const config = { maxDuration: 60 };
+
+// Keeps one request from carrying an unbounded amount of text to the paid API.
+const MAX_SYSTEM_CHARS = 60_000;
+const MAX_TURNS = 12;
+const MAX_TURN_CHARS = 8_000;
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   // CORS Headers
@@ -23,6 +32,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (!messages || !Array.isArray(messages)) {
       return res.status(400).json({ error: 'Messages array is required.' });
+    }
+
+    // Claude is the coach whenever the server has a key. Signed-in users only,
+    // so nobody else can spend the credit.
+    if (claudeConfigured()) {
+      const { user } = await authenticateUserFromHeader(req.headers.authorization);
+      if (!user) {
+        return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'Sign in to use the AI coach.' });
+      }
+
+      const system = messages
+        .filter((m: any) => m?.role === 'system' && typeof m.content === 'string')
+        .map((m: any) => m.content)
+        .join('\n\n')
+        .slice(0, MAX_SYSTEM_CHARS);
+      const turns: CoachMessage[] = messages
+        .filter((m: any) => (m?.role === 'user' || m?.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+        .slice(-MAX_TURNS)
+        .map((m: any) => ({ role: m.role, content: m.content.slice(0, MAX_TURN_CHARS) }));
+      while (turns.length && turns[0].role !== 'user') turns.shift();
+      if (!turns.length) {
+        return res.status(400).json({ error: 'A user message is required.' });
+      }
+
+      try {
+        const reply = await askCoach({ system: system || 'You are a trading coach.', messages: turns });
+        if (reply) return res.status(200).json({ success: true, reply, provider: 'claude' });
+        return res.status(502).json({ error: 'The coach returned an empty answer. Try again.' });
+      } catch (err) {
+        console.error('Claude coach error:', err);
+        const { status, message } = coachErrorMessage(err);
+        return res.status(status).json({ error: message });
+      }
     }
 
     const groqKey = userKey || process.env.GROQ_API_KEY || process.env.VITE_GROQ_API_KEY;

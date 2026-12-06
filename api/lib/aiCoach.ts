@@ -1,4 +1,5 @@
 import { TradeSummaryStats } from './tradeAnalytics';
+import { askCoach, claudeConfigured } from './claude';
 
 export interface AICoachOutput {
   headline: string;
@@ -41,6 +42,21 @@ You MUST return a valid JSON object matching this schema exactly:
   "tomorrowFocus": "1 actionable behavioral rule for the next trading session."
 }`;
 
+const REVIEW_SCHEMA = {
+  type: 'object',
+  properties: {
+    headline: { type: 'string' },
+    summary: { type: 'string' },
+    pattern: { type: 'string' },
+    whatWentWell: { type: 'string' },
+    improvement: { type: 'string' },
+    tomorrowFocusTitle: { type: 'string' },
+    tomorrowFocus: { type: 'string' },
+  },
+  required: ['headline', 'summary', 'pattern', 'whatWentWell', 'improvement', 'tomorrowFocusTitle', 'tomorrowFocus'],
+  additionalProperties: false,
+};
+
 export async function generateAICoachReview(
   stats: TradeSummaryStats,
   userProfile?: { name?: string; experience_level?: string; timezone?: string }
@@ -79,7 +95,26 @@ export async function generateAICoachReview(
   const groqApiKey = process.env.GROQ_API_KEY;
   const geminiApiKey = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY;
 
-  // Try Groq first
+  // Claude first
+  if (claudeConfigured()) {
+    try {
+      const content = await askCoach({
+        system: SYSTEM_PROMPT,
+        messages: [
+          { role: 'user', content: `Here is today's trading journal data:\n${JSON.stringify(structuredInput, null, 2)}` },
+        ],
+        jsonSchema: REVIEW_SCHEMA,
+      });
+      const parsed = JSON.parse(content);
+      if (parsed.headline && parsed.summary && parsed.tomorrowFocus) {
+        return validateAndSanitizeAIOutput(parsed, stats);
+      }
+    } catch (err) {
+      console.warn('Claude AI coach generation failed, trying fallback:', err);
+    }
+  }
+
+  // Then Groq
   if (groqApiKey) {
     try {
       const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {

@@ -1,3 +1,4 @@
+import { supabase } from '../lib/supabase';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -258,7 +259,7 @@ export function AIEngine() {
   // AI Key Configuration State
   const [groqKeyInput, setGroqKeyInput] = useState(getAiApiKey());
   const [geminiKeyInput, setGeminiKeyInput] = useState(getGeminiApiKey());
-  const [isConfigOpen, setIsConfigOpen] = useState(!getAiApiKey() && !getGeminiApiKey());
+  const [isConfigOpen, setIsConfigOpen] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
   // Auto-open modal on first visit if no key is stored
@@ -495,50 +496,42 @@ COACHING RULES:
 3. If they ask about their last trade, mistakes, scaling, win rate, or general questions, cite specific details from their real journal above.
 4. Keep answers punchy and structured with bullet points and bold highlights. Avoid long robotic disclaimers.`;
 
-      // Connect to backend LLM ONLY when user has entered an API key
-      if (groqKey) {
-        // 1. Try serverless /api/chat endpoint with userKey
-        try {
-          const authDataStr = localStorage.getItem('sb-kjbffiwucfokooejgpxo-auth-token') || localStorage.getItem('supabase.auth.token');
-          let authToken = '';
-          if (authDataStr) {
-            try {
-              const parsedAuth = JSON.parse(authDataStr);
-              authToken = parsedAuth?.access_token || parsedAuth?.currentSession?.access_token || '';
-            } catch(e) {}
-          }
+      const chatMessages = [
+        { role: 'system', content: systemPrompt },
+        ...messages.slice(-5).map(m => ({
+          role: m.role === 'ai' ? 'assistant' : 'user',
+          content: m.content
+        })),
+        { role: 'user', content: text }
+      ];
 
-          const chatReq = await fetch('/api/chat', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {}),
-            },
-            body: JSON.stringify({
-              messages: [
-                { role: 'system', content: systemPrompt },
-                ...messages.slice(-5).map(m => ({
-                  role: m.role === 'ai' ? 'assistant' : 'user',
-                  content: m.content
-                })),
-                { role: 'user', content: text }
-              ],
-              userKey: groqKey,
-            })
-          });
+      // 1. Server coach (/api/chat). Runs on Claude when the server has a key,
+      //    otherwise on the user's own Groq key.
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const authToken = sessionData.session?.access_token || '';
 
-          if (chatReq.ok) {
-            const chatRes = await chatReq.json();
-            if (chatRes.reply) {
-              aiContent = chatRes.reply;
-            }
+        const chatReq = await fetch('/api/chat', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {}),
+          },
+          body: JSON.stringify({ messages: chatMessages, userKey: groqKey || undefined })
+        });
+
+        if (chatReq.ok) {
+          const chatRes = await chatReq.json();
+          if (chatRes.reply) {
+            aiContent = chatRes.reply;
           }
-        } catch (backendErr) {
-          console.warn('Backend chat error, falling back to direct Groq client fetch:', backendErr);
         }
+      } catch (backendErr) {
+        console.warn('Backend chat error, falling back to direct client fetch:', backendErr);
+      }
 
+      if (!aiContent && groqKey) {
         // 2. Direct client-side Groq call if backend proxy was unavailable
-        if (!aiContent) {
           try {
             const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
               method: "POST",
@@ -568,7 +561,6 @@ COACHING RULES:
           } catch (e) {
             console.warn("Groq request error:", e);
           }
-        }
       }
 
       // 3. Try Gemini if user provided a Gemini key and Groq didn't return content
@@ -593,7 +585,7 @@ COACHING RULES:
       }
 
       // If no key was configured at all, open the API key setup modal
-      if (!groqKey && !geminiKey) {
+      if (!aiContent && !groqKey && !geminiKey) {
         setIsConfigOpen(true);
       }
 
