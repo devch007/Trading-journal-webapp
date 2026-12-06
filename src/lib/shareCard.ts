@@ -1,4 +1,8 @@
-/** Draws one trade as a picture made for sharing: result, the move, a few numbers and a line from the coach. */
+/**
+ * Draws one trade as a picture made for sharing.
+ * The numbers sit on the left; a backdrop (a built-in scene or the trader's own photo) fills the card.
+ * Three shapes: portrait, square and wide.
+ */
 
 export interface ShareTrade {
   id: string;
@@ -16,381 +20,369 @@ export interface ShareTrade {
   setup?: string;
 }
 
-export const W = 1080, H = 1350;
+export type Shape = 'portrait' | 'square' | 'wide';
+export const SHAPES: Record<Shape, { w: number; h: number; name: string }> = {
+  portrait: { w: 1080, h: 1350, name: 'Portrait' },
+  square: { w: 1080, h: 1080, name: 'Square' },
+  wide: { w: 1600, h: 900, name: 'Wide' },
+};
+
+export type SceneId = 'coach' | 'candles' | 'fire' | 'zen' | 'moon' | 'plain';
+export const SCENES: { id: SceneId; name: string }[] = [
+  { id: 'coach', name: 'Coach' }, { id: 'candles', name: 'Candles' }, { id: 'fire', name: 'This is fine' },
+  { id: 'zen', name: 'Zen' }, { id: 'moon', name: 'Moon' }, { id: 'plain', name: 'Clean' },
+];
+
+/** 'auto' follows the result: green for a win, red for a loss */
+export const ACCENTS: { id: string; name: string }[] = [
+  { id: 'auto', name: 'Follows the result' }, { id: '#3df0b0', name: 'Mint' }, { id: '#9b87ff', name: 'Violet' }, { id: '#ffcf5c', name: 'Gold' }, { id: '#ffffff', name: 'White' },
+];
+
+export interface CardOptions {
+  shape: Shape;
+  scene: SceneId;
+  /** The trader's own picture; when set it replaces the scene */
+  photo?: CanvasImageSource | null;
+  photoW?: number;
+  photoH?: number;
+  /** 1 fills the card edge to edge; larger zooms in */
+  zoom?: number;
+  /** Where the picture sits when it is larger than the card, 0 to 1 each way */
+  px?: number;
+  py?: number;
+  /** How much the picture is darkened behind the words, 0 to 1 */
+  dim?: number;
+  accent?: string;
+  hideMoney?: boolean;
+  showPrices?: boolean;
+  showDate?: boolean;
+  caption?: string;
+  name?: string;
+}
 
 const WIN_LINES = [
-  'Clocked in. Got paid. Clocked out.',
-  'Market opened. I took my share. Goodbye.',
-  'Plan said buy. I bought. Wild concept.',
-  'Printer was on today.',
-  'In, out, lunch.',
-  'No hopium needed. Just the plan.',
-  'Somebody had to be right. Today it was me.',
-  'My stop loss got bored waiting.',
+  'Clocked in. Got paid. Clocked out.', 'Plan. Execute. Collect.', 'Paid to be patient.', 'Printer was on today.', 'In, out, lunch.',
+  'Another disciplined trade.', 'No hopium needed. Just the plan.', 'My stop loss got bored waiting.', 'Waited for my setup.',
 ];
 const LOSS_LINES = [
-  'Tuition paid. Class dismissed.',
-  'Great trade, until the market had a say.',
-  'Stop loss did its job. I am fine. Really.',
-  'Humbled before lunch.',
-  'The market and I agreed to disagree.',
-  'Small loss, big ego damage.',
-  'Donated to someone else\'s win of the day.',
-  'Plan followed. Result pending a better day.',
+  'Tuition paid. Class dismissed.', 'This is fine.', 'Stop loss did its job. I am fine. Really.', 'Humbled before lunch.',
+  'Small loss, big lesson.', 'Risk managed, ego bruised.', 'The market and I agreed to disagree.', 'Took the loss like a pro.',
 ];
-const FLAT_LINES = ['A lot of effort to end up exactly here.', 'Broke even. The broker still won.'];
-
-export function captionsFor(pnl: number): string[] {
-  return pnl > 0 ? WIN_LINES : pnl < 0 ? LOSS_LINES : FLAT_LINES;
-}
-
-/** The same trade always starts on the same line */
-export function firstCaption(id: string, pnl: number): number {
-  let h = 0;
-  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return h % captionsFor(pnl).length;
-}
+const FLAT_LINES = ['A lot of effort to end up exactly here.', 'Broke even. Stayed calm.'];
+export const captionsFor = (pnl: number): string[] => (pnl > 0 ? WIN_LINES : pnl < 0 ? LOSS_LINES : FLAT_LINES);
 
 const FONT = 'Geist, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
-const MONO = '"Geist Mono", ui-monospace, Menlo, monospace';
-const C = { bg: '#0b0a12', tx: '#f3f1fb', tx2: '#b9b5cc', tx3: '#8a86a0', line: 'rgba(255,255,255,.10)', violet: '#8f7bff', up: '#34e2a0', down: '#ff6b6b' };
+const SERIF = 'Georgia, "Times New Roman", serif';
+const UP = '#3df0b0', DOWN = '#ff6b6b', VIOLET = '#8f7bff';
 
 const money = (v: number) => `${v < 0 ? '-' : v > 0 ? '+' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const signed = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v * 100) / 100}`;
+type Ctx = CanvasRenderingContext2D;
+type Mood = 'happy' | 'sad' | 'flat' | 'zen';
 
-function round(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
+function round(ctx: Ctx, x: number, y: number, w: number, h: number, r: number) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
-
-function glow(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, alpha: number) {
+function glow(ctx: Ctx, x: number, y: number, r: number, color: string, alpha: number) {
   const g = ctx.createRadialGradient(x, y, 0, x, y, r);
   g.addColorStop(0, color); g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.save(); ctx.globalAlpha = alpha; ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2); ctx.restore();
 }
-
-function wrap(ctx: CanvasRenderingContext2D, text: string, max: number): string[] {
-  const lines: string[] = [];
-  let line = '';
-  for (const word of text.split(' ')) {
-    const next = line ? `${line} ${word}` : word;
-    if (ctx.measureText(next).width > max && line) { lines.push(line); line = word; } else line = next;
-  }
-  if (line) lines.push(line);
-  return lines;
+/** The same "random" numbers every time, so a scene never changes between redraws */
+const dice = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+function fill(ctx: Ctx, W: number, H: number, a: string, b: string, c: string) {
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, a); g.addColorStop(0.55, b); g.addColorStop(1, c);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 }
 
-/** The coach: happy on a win, a little rattled on a loss */
-function face(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, mood: 'happy' | 'sad' | 'flat') {
-  glow(ctx, cx, cy, r * 2.1, C.up, 0.28);
+/** The coach: a round green face */
+function face(ctx: Ctx, cx: number, cy: number, r: number, mood: Mood) {
+  glow(ctx, cx, cy, r * 2.1, UP, 0.26);
   const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
   g.addColorStop(0, '#9af5d2'); g.addColorStop(0.55, '#34e2a0'); g.addColorStop(1, '#159a6b');
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#0b2a1f';
-  for (const dx of [-0.33, 0.33]) { ctx.beginPath(); ctx.ellipse(cx + dx * r, cy - r * 0.12, r * 0.09, r * (mood === 'happy' ? 0.13 : 0.11), 0, 0, Math.PI * 2); ctx.fill(); }
-  ctx.strokeStyle = '#0b2a1f'; ctx.lineWidth = r * 0.085; ctx.lineCap = 'round'; ctx.beginPath();
+  ctx.fillStyle = '#0b2a1f'; ctx.strokeStyle = '#0b2a1f'; ctx.lineWidth = r * 0.085; ctx.lineCap = 'round';
+  for (const dx of [-0.33, 0.33]) {
+    ctx.beginPath();
+    if (mood === 'zen') { ctx.arc(cx + dx * r, cy - r * 0.16, r * 0.12, Math.PI * 0.1, Math.PI * 0.9); ctx.stroke(); }
+    else { ctx.ellipse(cx + dx * r, cy - r * 0.12, r * 0.09, r * (mood === 'happy' ? 0.13 : 0.11), 0, 0, Math.PI * 2); ctx.fill(); }
+  }
+  ctx.beginPath();
   if (mood === 'happy') ctx.arc(cx, cy + r * 0.12, r * 0.3, Math.PI * 0.15, Math.PI * 0.85);
+  else if (mood === 'zen') ctx.arc(cx, cy + r * 0.16, r * 0.2, Math.PI * 0.2, Math.PI * 0.8);
   else if (mood === 'sad') ctx.arc(cx, cy + r * 0.56, r * 0.26, Math.PI * 1.2, Math.PI * 1.8);
   else { ctx.moveTo(cx - r * 0.22, cy + r * 0.34); ctx.lineTo(cx + r * 0.22, cy + r * 0.34); }
   ctx.stroke();
-  if (mood === 'happy') {
+  if (mood === 'happy' || mood === 'zen') {
     ctx.fillStyle = 'rgba(255,120,150,.35)';
     for (const dx of [-0.56, 0.56]) { ctx.beginPath(); ctx.ellipse(cx + dx * r, cy + r * 0.2, r * 0.13, r * 0.08, 0, 0, Math.PI * 2); ctx.fill(); }
   }
   if (mood === 'sad') {
-    // one sweat drop
     ctx.fillStyle = '#bfe9ff'; ctx.beginPath();
     ctx.moveTo(cx + r * 0.72, cy - r * 0.62); ctx.quadraticCurveTo(cx + r * 0.9, cy - r * 0.3, cx + r * 0.72, cy - r * 0.26); ctx.quadraticCurveTo(cx + r * 0.54, cy - r * 0.3, cx + r * 0.72, cy - r * 0.62); ctx.fill();
   }
 }
 
-export interface ShareOptions { caption: string; hideMoney?: boolean; showCaption?: boolean }
+/**
+ * A built-in backdrop. (fx, fy) is where its subject sits and u is the subject's size,
+ * so the same scene works on every shape and as a small thumbnail.
+ */
+function paintScene(ctx: Ctx, W: number, H: number, id: SceneId, mood: Mood, fx: number, fy: number, u: number) {
+  const tone = mood === 'sad' ? DOWN : UP;
+  if (id === 'coach') {
+    fill(ctx, W, H, '#15122a', '#0c0b16', '#0a1512');
+    const rnd = dice(7);
+    for (let i = 0; i < 46; i++) glow(ctx, rnd() * W, rnd() * H * 0.8, (0.07 + rnd() * 0.22) * u, ['#ffd58a', '#8f7bff', '#34e2a0', '#ffffff'][Math.floor(rnd() * 4)], 0.1 + rnd() * 0.16);
+    glow(ctx, fx, fy, u * 2.6, tone, 0.2);
+    const r = u * 0.86;
+    face(ctx, fx, fy, r, mood);
+    if (mood !== 'sad') {
+      // a glass, raised
+      const k = r / 190;
+      ctx.save(); ctx.translate(fx + r * 0.98, fy - r * 0.62); ctx.rotate(0.22); ctx.scale(k, k);
+      ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 6; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(-42, -120); ctx.lineTo(42, -120); ctx.quadraticCurveTo(46, -20, 0, 0); ctx.quadraticCurveTo(-46, -20, -42, -120); ctx.closePath();
+      ctx.fillStyle = 'rgba(255,255,255,.08)'; ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-39, -78); ctx.lineTo(39, -78); ctx.quadraticCurveTo(40, -18, 0, -5); ctx.quadraticCurveTo(-40, -18, -39, -78); ctx.closePath();
+      ctx.fillStyle = 'rgba(255,214,120,.85)'; ctx.fill();
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 92); ctx.moveTo(-34, 94); ctx.lineTo(34, 94); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,.9)';
+      for (const [bx, by, br] of [[-14, -40, 4], [10, -56, 3], [18, -30, 3.5], [-4, -64, 2.5]]) { ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill(); }
+      ctx.restore();
+    }
+  } else if (id === 'candles') {
+    fill(ctx, W, H, '#0a0d14', '#090a10', mood === 'sad' ? '#170a0d' : '#07140f');
+    ctx.strokeStyle = 'rgba(255,255,255,.045)'; ctx.lineWidth = Math.max(1, u * 0.008);
+    for (let y = fy - u * 2; y < fy + u * 2; y += u * 0.5) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+    glow(ctx, fx + u * 0.6, fy, u * 2.6, tone, 0.2);
+    const rnd = dice(mood === 'sad' ? 23 : 11), n = 15, step = u * 0.26, x0 = fx - (n / 2) * step, dir = mood === 'sad' ? 1 : -1;
+    let p = fy - dir * u * 0.95;
+    for (let i = 0; i < n; i++) {
+      const move = (rnd() < 0.7 ? 1 : -0.75) * (0.1 + rnd() * 0.24) * u * dir;
+      const o = p, c = p + move; p = c;
+      const rising = c < o, x = x0 + i * step;
+      ctx.strokeStyle = ctx.fillStyle = rising ? UP : DOWN;
+      ctx.save(); ctx.shadowColor = rising ? UP : DOWN; ctx.shadowBlur = u * 0.1;
+      ctx.lineWidth = Math.max(1.5, u * 0.016);
+      ctx.beginPath(); ctx.moveTo(x, Math.min(o, c) - rnd() * u * 0.14); ctx.lineTo(x, Math.max(o, c) + rnd() * u * 0.14); ctx.stroke();
+      round(ctx, x - step * 0.3, Math.min(o, c), step * 0.6, Math.max(Math.abs(c - o), u * 0.02), step * 0.1); ctx.fill();
+      ctx.restore();
+    }
+  } else if (id === 'fire') {
+    fill(ctx, W, H, '#1b0d0a', '#130808', '#2a0f05');
+    glow(ctx, fx, H, Math.max(W, H) * 0.8, '#ff5a1f', 0.5);
+    const flames = (seed: number, count: number, tall: number, colors: [string, string], alpha: number) => {
+      const rnd = dice(seed);
+      for (let i = 0; i < count; i++) {
+        const x = (i + rnd()) * (W / count), w = (0.3 + rnd() * 0.4) * u, h = (0.5 + rnd() * 0.8) * tall, sway = (rnd() - 0.5) * w;
+        const g = ctx.createLinearGradient(0, H, 0, H - h);
+        g.addColorStop(0, colors[0]); g.addColorStop(1, colors[1]);
+        ctx.save(); ctx.globalAlpha = alpha; ctx.fillStyle = g; ctx.beginPath();
+        ctx.moveTo(x - w, H); ctx.quadraticCurveTo(x - w * 0.9, H - h * 0.5, x + sway, H - h); ctx.quadraticCurveTo(x + w * 0.9, H - h * 0.45, x + w, H); ctx.closePath(); ctx.fill(); ctx.restore();
+      }
+    };
+    flames(5, 9, u * 2.4, ['#ff3d00', 'rgba(255,90,0,0)'], 0.8);
+    flames(9, 12, u * 1.7, ['#ff8a00', 'rgba(255,170,0,.1)'], 0.85);
+    face(ctx, fx, fy, u * 0.8, mood === 'sad' ? 'happy' : mood);
+    flames(13, 15, u * 0.95, ['#ffd54a', 'rgba(255,220,120,.1)'], 0.9);
+    const rnd = dice(3);
+    for (let i = 0; i < 40; i++) glow(ctx, rnd() * W, rnd() * H, (0.02 + rnd() * 0.04) * u, '#ffcf70', 0.5 + rnd() * 0.4);
+  } else if (id === 'zen') {
+    fill(ctx, W, H, '#1a1238', '#0f0b22', '#0b0a18');
+    glow(ctx, fx, fy, u * 3, VIOLET, 0.34);
+    ctx.lineWidth = Math.max(1, u * 0.012);
+    for (let i = 1; i <= 6; i++) { ctx.strokeStyle = `rgba(190,175,255,${0.3 - i * 0.04})`; ctx.beginPath(); ctx.arc(fx, fy, u * (0.9 + i * 0.36), 0, Math.PI * 2); ctx.stroke(); }
+    const rnd = dice(17);
+    ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let i = 0; i < 9; i++) { const a = rnd() * Math.PI * 2, d = u * (1.2 + rnd() * 1.4); ctx.globalAlpha = 0.25 + rnd() * 0.45; ctx.font = `600 ${u * (0.14 + rnd() * 0.14)}px ${FONT}`; ctx.fillText('$', fx + Math.cos(a) * d, fy + Math.sin(a) * d); }
+    ctx.globalAlpha = 1;
+    // sitting body under the face
+    ctx.fillStyle = '#cfd3e6'; ctx.beginPath(); ctx.ellipse(fx, fy + u * 1.18, u * 0.95, u * 0.34, 0, 0, Math.PI * 2); ctx.fill();
+    round(ctx, fx - u * 0.5, fy + u * 0.5, u, u * 0.75, u * 0.3); ctx.fill();
+    ctx.fillStyle = '#1a1238'; ctx.font = `700 ${u * 0.36}px ${FONT}`; ctx.fillText('$', fx, fy + u * 0.95);
+    face(ctx, fx, fy, u * 0.7, 'zen');
+  } else if (id === 'moon') {
+    fill(ctx, W, H, '#070b1c', '#0a1030', '#120a26');
+    const rnd = dice(29);
+    ctx.fillStyle = '#fff';
+    for (let i = 0; i < 130; i++) { ctx.globalAlpha = 0.2 + rnd() * 0.7; ctx.beginPath(); ctx.arc(rnd() * W, rnd() * H, (0.006 + rnd() * 0.012) * u, 0, Math.PI * 2); ctx.fill(); }
+    ctx.globalAlpha = 1;
+    const mx = fx + u * 0.3, my = fy - u * 0.4, mr = u * 0.8;
+    glow(ctx, mx, my, mr * 2.6, '#ffe9a8', 0.3);
+    const g = ctx.createRadialGradient(mx - mr * 0.3, my - mr * 0.3, mr * 0.1, mx, my, mr);
+    g.addColorStop(0, '#fff6d6'); g.addColorStop(1, '#e3c873');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(mx, my, mr, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(150,120,40,.25)';
+    for (const [dx, dy, r] of [[-0.3, 0.2, 0.18], [0.35, -0.25, 0.13], [0.15, 0.45, 0.1], [-0.45, -0.35, 0.08]]) { ctx.beginPath(); ctx.arc(mx + dx * mr, my + dy * mr, r * mr, 0, Math.PI * 2); ctx.fill(); }
+    // a rocket on its way up (or down, on a red day)
+    const up = mood !== 'sad', ax = fx - u * 1.5, ay = fy + u * 1.5, bx = fx - u * 0.55, by = fy + u * 0.35;
+    const trail = ctx.createLinearGradient(ax, ay, bx, by);
+    trail.addColorStop(0, 'rgba(255,255,255,0)'); trail.addColorStop(1, up ? 'rgba(255,200,120,.9)' : 'rgba(255,107,107,.9)');
+    ctx.strokeStyle = trail; ctx.lineWidth = u * 0.07; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.quadraticCurveTo(fx - u * 1.3, fy + u * 0.6, bx, by); ctx.stroke();
+    ctx.save(); ctx.translate(bx, by); ctx.rotate(up ? 0.75 : 2.4);
+    ctx.fillStyle = '#f3f1fb'; ctx.beginPath(); ctx.moveTo(0, -u * 0.34); ctx.quadraticCurveTo(u * 0.16, -u * 0.1, u * 0.12, u * 0.16); ctx.lineTo(-u * 0.12, u * 0.16); ctx.quadraticCurveTo(-u * 0.16, -u * 0.1, 0, -u * 0.34); ctx.fill();
+    ctx.fillStyle = VIOLET; ctx.beginPath(); ctx.arc(0, -u * 0.08, u * 0.055, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = DOWN; ctx.beginPath(); ctx.moveTo(-u * 0.12, u * 0.04); ctx.lineTo(-u * 0.24, u * 0.22); ctx.lineTo(-u * 0.12, u * 0.16); ctx.moveTo(u * 0.12, u * 0.04); ctx.lineTo(u * 0.24, u * 0.22); ctx.lineTo(u * 0.12, u * 0.16); ctx.fill();
+    ctx.restore();
+  } else {
+    fill(ctx, W, H, '#12101f', '#0b0a12', '#0a0c12');
+    glow(ctx, W * 0.1, 0, Math.max(W, H) * 0.7, VIOLET, 0.34);
+    glow(ctx, fx + u, fy + u, u * 3.4, tone, 0.24);
+    ctx.fillStyle = '#fff';
+    const gap = u * 0.16;
+    for (let y = fy - u * 1.4; y < fy + u * 1.4; y += gap) for (let x = fx - u * 1.4; x < fx + u * 1.6; x += gap) {
+      const d = Math.hypot(x - fx, y - fy) / (u * 1.5);
+      if (d < 1) { ctx.globalAlpha = (1 - d) * 0.22; ctx.beginPath(); ctx.arc(x, y, u * 0.012, 0, Math.PI * 2); ctx.fill(); }
+    }
+    ctx.globalAlpha = 1;
+  }
+}
 
-export function drawTradeCard(canvas: HTMLCanvasElement, t: ShareTrade, o: ShareOptions) {
+const moodOf = (pnl: number): Mood => (pnl > 0 ? 'happy' : pnl < 0 ? 'sad' : 'flat');
+
+/** A small square preview of a built-in scene, for the picker */
+export function drawThumb(canvas: HTMLCanvasElement, id: SceneId, pnl: number) {
+  const S = 144;
+  canvas.width = S; canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  if (ctx) paintScene(ctx, S, S, id, moodOf(pnl), S * 0.5, S * 0.52, S * 0.3);
+}
+
+export function drawCard(canvas: HTMLCanvasElement, t: ShareTrade, o: CardOptions) {
+  const { w: W, h: H } = SHAPES[o.shape];
   canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const win = t.pnl > 0, loss = t.pnl < 0;
-  const tone = win ? C.up : loss ? C.down : C.tx;
-  const P = 84;
-
-  // background
-  ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
-  glow(ctx, 120, 60, 760, C.violet, 0.34);
-  glow(ctx, W - 80, H - 260, 720, tone === C.tx ? C.violet : tone, 0.2);
-  ctx.fillStyle = 'rgba(255,255,255,.055)';
-  for (let y = 70; y < 430; y += 28) for (let x = W - 420; x < W - 50; x += 28) { ctx.globalAlpha = Math.max(0, 1 - (y - 70) / 360) * Math.max(0, (x - (W - 420)) / 370); ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2); ctx.fill(); }
-  ctx.globalAlpha = 1;
-  round(ctx, 28, 28, W - 56, H - 56, 56); ctx.strokeStyle = C.line; ctx.lineWidth = 2; ctx.stroke();
-
-  // brand and date
+  const accent = !o.accent || o.accent === 'auto' ? (win ? UP : loss ? DOWN : '#ffffff') : o.accent;
+  const dim = Math.min(1, Math.max(0, o.dim ?? 0.5));
   ctx.textBaseline = 'middle';
-  round(ctx, P, 84, 64, 64, 18); ctx.fillStyle = '#fff'; ctx.fill();
-  ctx.fillStyle = C.bg; ctx.font = `700 30px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText('X', P + 32, 118);
-  ctx.textAlign = 'left'; ctx.fillStyle = C.tx; ctx.font = `600 38px ${FONT}`; ctx.fillText('TradeX', P + 82, 117);
-  ctx.textAlign = 'right'; ctx.fillStyle = C.tx3; ctx.font = `400 28px ${FONT}`;
-  ctx.fillText(t.date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }), W - P, 117);
 
-  // market
-  ctx.textAlign = 'left'; ctx.fillStyle = C.tx; ctx.font = `600 92px ${FONT}`;
-  ctx.fillText(t.symbol, P, 290);
-  let x = P + ctx.measureText(t.symbol).width + 28;
-  const sideUp = t.side === 'Long' || t.side === 'Buy', sc = sideUp ? C.up : C.down;
-  ctx.font = `600 30px ${FONT}`;
-  const sw = ctx.measureText(t.side).width + 44;
-  round(ctx, x, 262, sw, 56, 16); ctx.fillStyle = sideUp ? 'rgba(52,226,160,.13)' : 'rgba(255,107,107,.13)'; ctx.fill(); ctx.strokeStyle = sideUp ? 'rgba(52,226,160,.4)' : 'rgba(255,107,107,.4)'; ctx.stroke();
-  ctx.fillStyle = sc; ctx.fillText(t.side, x + 22, 291);
-  x += sw + 20;
-  if (t.size) { ctx.fillStyle = C.tx3; ctx.font = `400 32px ${FONT}`; ctx.fillText(t.size, x, 292); }
-  if (t.name) { ctx.fillStyle = C.tx3; ctx.font = `400 30px ${FONT}`; ctx.fillText(t.name, P, 362); }
+  // backdrop
+  ctx.fillStyle = '#0b0a12'; ctx.fillRect(0, 0, W, H);
+  if (o.photo && o.photoW && o.photoH) {
+    const s = Math.max(W / o.photoW, H / o.photoH) * Math.max(1, o.zoom ?? 1), w = o.photoW * s, h = o.photoH * s;
+    ctx.drawImage(o.photo, -(w - W) * (o.px ?? 0.5), -(h - H) * (o.py ?? 0.5), w, h);
+  } else if (o.shape === 'wide') paintScene(ctx, W, H, o.scene, moodOf(t.pnl), W * 0.73, H * 0.5, H * 0.27);
+  else if (o.shape === 'square') paintScene(ctx, W, H, o.scene, moodOf(t.pnl), W * 0.77, H * 0.73, W * 0.2);
+  else paintScene(ctx, W, H, o.scene, moodOf(t.pnl), W * 0.68, H * 0.775, W * 0.22);
+  ctx.textBaseline = 'middle';
 
-  // the result
-  const hero = o.hideMoney ? (t.r != null ? `${signed(t.r)}R` : t.ticks != null ? `${signed(t.ticks)} ticks` : win ? 'Win' : loss ? 'Loss' : 'Flat') : money(t.pnl);
-  let size = 190;
-  ctx.font = `600 ${size}px ${FONT}`;
-  while (ctx.measureText(hero).width > W - P * 2 && size > 90) { size -= 8; ctx.font = `600 ${size}px ${FONT}`; }
-  ctx.save(); ctx.shadowColor = tone; ctx.shadowBlur = 60; ctx.globalAlpha = 0.55; ctx.fillStyle = tone; ctx.fillText(hero, P - 6, 520); ctx.restore();
-  ctx.fillStyle = tone; ctx.fillText(hero, P - 6, 520);
-  ctx.fillStyle = C.tx2; ctx.font = `400 32px ${FONT}`;
-  ctx.fillText([win ? 'Winning trade' : loss ? 'Losing trade' : 'Break-even trade', t.setup].filter(Boolean).join('  ·  '), P, 630);
+  // darker on the left, where the words are, and along the top and bottom edges
+  let g = ctx.createLinearGradient(0, 0, W, 0);
+  g.addColorStop(0, `rgba(6,6,11,${0.55 + 0.4 * dim})`); g.addColorStop(0.5, `rgba(6,6,11,${0.2 + 0.5 * dim})`); g.addColorStop(1, `rgba(6,6,11,${0.3 * dim})`);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, `rgba(6,6,11,${0.3 + 0.3 * dim})`); g.addColorStop(0.22, 'rgba(6,6,11,0)'); g.addColorStop(0.72, 'rgba(6,6,11,0)'); g.addColorStop(1, `rgba(6,6,11,${0.5 + 0.4 * dim})`);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 
-  // entry to exit
-  let y = 708;
-  if (t.entry && t.exit) {
-    ctx.font = `500 22px ${MONO}`; ctx.fillStyle = C.tx3;
-    ctx.textAlign = 'left'; ctx.fillText('ENTRY', P, y); ctx.textAlign = 'right'; ctx.fillText('EXIT', W - P, y);
-    ctx.font = `600 40px ${FONT}`; ctx.fillStyle = C.tx;
-    ctx.textAlign = 'left'; ctx.fillText(t.entry, P, y + 50); ctx.textAlign = 'right'; ctx.fillText(t.exit, W - P, y + 50);
-    const ly = y + 108, g = ctx.createLinearGradient(P, 0, W - P, 0);
-    g.addColorStop(0, 'rgba(255,255,255,.25)'); g.addColorStop(1, tone);
-    ctx.strokeStyle = g; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(P + 12, ly); ctx.lineTo(W - P - 14, ly); ctx.stroke();
-    ctx.fillStyle = C.bg; ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(P + 12, ly, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.save(); ctx.shadowColor = tone; ctx.shadowBlur = 26; ctx.fillStyle = tone; ctx.beginPath(); ctx.arc(W - P - 14, ly, 15, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-    y = ly + 62;
+  const P = o.shape === 'wide' ? 78 : 84;
+  const k0 = o.shape === 'portrait' ? 1 : o.shape === 'square' ? 0.92 : 0.88;
+  const soft = () => { ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 18; };
+  const hard = () => { ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; };
+
+  // header: brand on the left, date on the right
+  const hy = P + 22 * k0;
+  round(ctx, P, hy - 30 * k0, 60 * k0, 60 * k0, 17 * k0); ctx.fillStyle = '#fff'; ctx.fill();
+  ctx.fillStyle = '#0b0a12'; ctx.font = `700 ${29 * k0}px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText('X', P + 30 * k0, hy + 2);
+  soft();
+  ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = `600 ${36 * k0}px ${FONT}`; ctx.fillText('TradeX', P + 78 * k0, hy + 1);
+  if (o.showDate !== false) {
+    ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(255,255,255,.72)'; ctx.font = `400 ${25 * k0}px ${FONT}`;
+    ctx.fillText(t.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }), W - P, hy + 1);
   }
 
-  // a few numbers
-  const tiles = ([
-    t.ticks != null ? ['Ticks', signed(t.ticks), t.ticks > 0 ? C.up : t.ticks < 0 ? C.down : C.tx] : null,
-    t.r != null ? ['R multiple', `${signed(t.r)}R`, t.r > 0 ? C.up : t.r < 0 ? C.down : C.tx] : null,
-    t.held ? ['Held', t.held, C.tx] : null,
-  ].filter(Boolean) as [string, string, string][]);
-  if (tiles.length) {
-    const gap = 20, tw = (W - P * 2 - gap * (tiles.length - 1)) / tiles.length, th = 120;
-    tiles.forEach(([k, v, c], i) => {
-      const tx = P + i * (tw + gap);
-      round(ctx, tx, y, tw, th, 26); ctx.fillStyle = 'rgba(255,255,255,.045)'; ctx.fill(); ctx.strokeStyle = C.line; ctx.lineWidth = 2; ctx.stroke();
-      ctx.textAlign = 'left'; ctx.fillStyle = C.tx3; ctx.font = `400 26px ${FONT}`; ctx.fillText(k, tx + 28, y + 38);
-      ctx.fillStyle = c; ctx.font = `600 44px ${FONT}`; ctx.fillText(v, tx + 28, y + 84);
-    });
-    y += th + 28;
-  }
+  // footer: who took the trade, and where the card came from
+  const site = 'tradexjournal.vercel.app';
+  const name = (o.name || '').trim();
+  ctx.textAlign = 'left';
+  if (name) {
+    const ar = 27 * k0, ax = P + ar, ay = H - P - ar + 6;
+    hard();
+    const ag = ctx.createLinearGradient(ax - ar, ay - ar, ax + ar, ay + ar);
+    ag.addColorStop(0, VIOLET); ag.addColorStop(1, UP);
+    ctx.fillStyle = ag; ctx.beginPath(); ctx.arc(ax, ay, ar, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#0b0a12'; ctx.textAlign = 'center'; ctx.font = `700 ${25 * k0}px ${FONT}`; ctx.fillText(name[0].toUpperCase(), ax, ay + 1);
+    soft();
+    ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = `600 ${28 * k0}px ${FONT}`; ctx.fillText(name.slice(0, 28), ax + ar + 18 * k0, ay - 14 * k0);
+    ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.font = `400 ${22 * k0}px ${FONT}`; ctx.fillText(site, ax + ar + 18 * k0, ay + 17 * k0);
+  } else { ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.font = `400 ${23 * k0}px ${FONT}`; ctx.fillText(site, P, H - P - 6); }
 
-  // the coach has a line
-  if (o.showCaption !== false && o.caption) {
-    const r = 62, cx = P + r;
-    ctx.font = `600 42px ${FONT}`;
-    const maxW = W - P * 2 - r * 2 - 40 - 64;
-    const lines = wrap(ctx, o.caption, maxW).slice(0, 3);
-    const bh = lines.length * 56 + 52, bw = Math.min(maxW, Math.max(...lines.map(l => ctx.measureText(l).width))) + 64, bx = P + r * 2 + 40;
-    // Sits just above the footer line, and never over the numbers
-    const low = H - 132 - 38 - bh;
-    // With few numbers on the card, the line sits in the middle of the free space instead of leaving a hole
-    const by = low - y > 220 ? Math.round(y + (low + 38 - y - bh) / 2 + bh / 2) : Math.max(y, low);
-    const cy = by + bh - r;
-    face(ctx, cx, cy, r, win ? 'happy' : loss ? 'sad' : 'flat');
-    round(ctx, bx, by, bw, bh, 34); ctx.fillStyle = 'rgba(255,255,255,.07)'; ctx.fill(); ctx.strokeStyle = 'rgba(143,123,255,.45)'; ctx.lineWidth = 2; ctx.stroke();
-    // tail towards the face
-    ctx.fillStyle = 'rgba(255,255,255,.07)'; ctx.beginPath(); ctx.moveTo(bx + 2, by + bh - 54); ctx.lineTo(bx - 24, by + bh - 30); ctx.lineTo(bx + 2, by + bh - 22); ctx.closePath(); ctx.fill();
-    ctx.textAlign = 'left'; ctx.fillStyle = C.tx;
-    lines.forEach((l, i) => ctx.fillText(l, bx + 32, by + 54 + i * 56));
-  }
+  // the numbers
+  const sideUp = t.side === 'Long' || t.side === 'Buy';
+  const big = !o.hideMoney ? money(t.pnl) : t.r != null ? `${signed(t.r)}R` : t.ticks != null ? `${signed(t.ticks)} ticks` : win ? 'WIN' : loss ? 'LOSS' : 'FLAT';
+  const second: [string, string] | null = t.r != null && !o.hideMoney ? ['R MULTIPLE', `${signed(t.r)}R`]
+    : t.ticks != null && (!o.hideMoney || t.r != null) ? ['TICKS', signed(t.ticks)] : null;
+  const prices = (o.showPrices !== false ? [t.entry ? ['Entry', t.entry] : null, t.exit ? ['Exit', t.exit] : null, t.held ? ['Held', t.held] : null] : []).filter(Boolean) as [string, string][];
+  const caption = (o.caption || '').trim();
+  const colW = o.shape === 'wide' ? W * 0.5 : W - P * 2;
 
-  // footer
-  ctx.strokeStyle = C.line; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(P, H - 132); ctx.lineTo(W - P, H - 132); ctx.stroke();
-  ctx.textAlign = 'left'; ctx.fillStyle = C.tx3; ctx.font = `400 26px ${FONT}`; ctx.fillText('Journaled with TradeX', P, H - 88);
-  ctx.textAlign = 'right'; ctx.fillStyle = C.violet; ctx.font = `500 26px ${FONT}`; ctx.fillText('tradexjournal.vercel.app', W - P, H - 88);
+  const top = hy + 70 * k0, bottom = H - P - 90 * k0;
+  const layout = (k: number, y0: number, paint: boolean): number => {
+    let y = 0;
+    const label = (s: string, h: number) => { if (paint) { ctx.fillStyle = 'rgba(255,255,255,.62)'; ctx.font = `500 ${23 * k}px ${FONT}`; ctx.fillText(s, P, y0 + y + h / 2); } y += h; };
+    ctx.textAlign = 'left';
+    label((t.name || 'Trade').toUpperCase().slice(0, 34), 36 * k);
+    // market and side
+    let ss = 66 * k; ctx.font = `700 ${ss}px ${FONT}`;
+    while (ctx.measureText(t.symbol).width > colW * 0.6 && ss > 30) { ss -= 3; ctx.font = `700 ${ss}px ${FONT}`; }
+    if (paint) {
+      ctx.fillStyle = '#fff'; ctx.fillText(t.symbol, P, y0 + y + 42 * k);
+      const sx = P + ctx.measureText(t.symbol).width + 24 * k, sc = sideUp ? UP : DOWN, st = t.side.toUpperCase();
+      ctx.font = `600 ${26 * k}px ${FONT}`;
+      const sw = ctx.measureText(st).width + 30 * k;
+      hard(); round(ctx, sx, y0 + y + 20 * k, sw, 44 * k, 11 * k); ctx.fillStyle = 'rgba(6,6,11,.45)'; ctx.fill(); ctx.strokeStyle = sc; ctx.lineWidth = 2.5 * k; ctx.stroke(); soft();
+      ctx.fillStyle = sc; ctx.fillText(st, sx + 15 * k, y0 + y + 43 * k);
+      if (t.size) { ctx.fillStyle = 'rgba(255,255,255,.62)'; ctx.font = `400 ${26 * k}px ${FONT}`; ctx.fillText(t.size, sx + sw + 16 * k, y0 + y + 43 * k); }
+    }
+    y += 84 * k + 46 * k;
+    label(o.hideMoney ? 'RESULT' : 'PNL', 38 * k);
+    let bs = 156 * k; ctx.font = `700 ${bs}px ${FONT}`;
+    while (ctx.measureText(big).width > colW && bs > 50) { bs -= 4; ctx.font = `700 ${bs}px ${FONT}`; }
+    if (paint) {
+      ctx.save(); ctx.shadowColor = accent; ctx.shadowBlur = 34; ctx.globalAlpha = 0.55; ctx.fillStyle = accent; ctx.fillText(big, P - 4 * k, y0 + y + bs * 0.52); ctx.restore();
+      ctx.fillStyle = accent; ctx.fillText(big, P - 4 * k, y0 + y + bs * 0.52);
+    }
+    y += bs * 1.04;
+    if (second) {
+      y += 14 * k; label(second[0], 40 * k);
+      if (paint) { ctx.fillStyle = accent; ctx.font = `600 ${60 * k}px ${FONT}`; ctx.fillText(second[1], P, y0 + y + 34 * k); }
+      y += 68 * k;
+    }
+    if (prices.length) {
+      y += 40 * k;
+      let x = P;
+      prices.forEach(([a, b], i) => {
+        ctx.font = `600 ${38 * k}px ${FONT}`;
+        const w = Math.max(ctx.measureText(b).width, 90 * k);
+        if (paint) {
+          if (i) { hard(); ctx.strokeStyle = 'rgba(255,255,255,.3)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x - 30 * k, y0 + y + 4 * k); ctx.lineTo(x - 30 * k, y0 + y + 86 * k); ctx.stroke(); soft(); }
+          ctx.fillStyle = 'rgba(255,255,255,.62)'; ctx.font = `400 ${23 * k}px ${FONT}`; ctx.fillText(a, x, y0 + y + 16 * k);
+          ctx.fillStyle = '#fff'; ctx.font = `600 ${38 * k}px ${FONT}`; ctx.fillText(b, x, y0 + y + 62 * k);
+        }
+        x += w + 60 * k;
+      });
+      y += 90 * k;
+    }
+    if (caption) {
+      y += 38 * k;
+      ctx.font = `italic 400 ${36 * k}px ${SERIF}`;
+      const lines: string[] = []; let line = '';
+      for (const wd of `“${caption}”`.split(/\s+/)) { const n = line ? `${line} ${wd}` : wd; if (ctx.measureText(n).width > Math.min(colW, 760 * k) && line) { lines.push(line); line = wd; } else line = n; }
+      if (line) lines.push(line);
+      lines.slice(0, 3).forEach((l, i) => { if (paint) { ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.fillText(l, P, y0 + y + 22 * k + i * 46 * k); } });
+      y += Math.min(lines.length, 3) * 46 * k;
+    }
+    return y;
+  };
+  // shrink everything a little when the chosen pieces do not fit this shape
+  const need = layout(k0, 0, false);
+  const k = need > bottom - top ? k0 * (bottom - top) / need : k0;
+  const used = k === k0 ? need : layout(k, 0, false);
+  layout(k, top + Math.max(0, (bottom - top - used) * (o.shape === 'wide' ? 0.42 : 0.1)), true);
+  hard();
 }
 
 export const cardBlob = (canvas: HTMLCanvasElement) => new Promise<Blob | null>(done => canvas.toBlob(done, 'image/png'));
-
-/* ───────────────────────── poster style ───────────────────────── */
-
-export const PW = 1080, PH = 1080;
-
-const POSTER_WIN = ['Another Disciplined Trade', 'Plan. Execute. Collect.', 'Paid To Be Patient', 'Waited For My Setup', 'Clean Entry, Clean Exit'];
-const POSTER_LOSS = ['Small Loss, Big Lesson', 'Stopped Out, Still Standing', 'Risk Managed, Ego Bruised', 'Took The Loss Like A Pro'];
-const POSTER_FLAT = ['Broke Even, Stayed Calm'];
-export const posterLinesFor = (pnl: number) => (pnl > 0 ? POSTER_WIN : pnl < 0 ? POSTER_LOSS : POSTER_FLAT);
-
-const SERIF = 'Georgia, "Times New Roman", serif';
-const GREEN = '#4df08f';
-
-/** The built-in backdrop: a dim room of soft lights with the coach raising a glass */
-function scene(ctx: CanvasRenderingContext2D, mood: 'happy' | 'sad' | 'flat') {
-  const g = ctx.createLinearGradient(0, 0, PW, PH);
-  g.addColorStop(0, '#15122a'); g.addColorStop(0.55, '#0c0b16'); g.addColorStop(1, '#0a1512');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, PW, PH);
-  // soft lights, always in the same places
-  let seed = 7;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 46; i++) {
-    const x = rnd() * PW, y = rnd() * PH * 0.72, r = 14 + rnd() * 46;
-    glow(ctx, x, y, r, ['#ffd58a', '#8f7bff', '#34e2a0', '#ffffff'][Math.floor(rnd() * 4)], 0.1 + rnd() * 0.16);
-  }
-  glow(ctx, 300, 430, 520, mood === 'sad' ? '#ff6b6b' : '#34e2a0', 0.2);
-  const cx = 300, cy = 440, r = 190;
-  face(ctx, cx, cy, r, mood);
-  if (mood !== 'sad') {
-    // a glass, raised
-    ctx.save(); ctx.translate(cx + r * 0.98, cy - r * 0.62); ctx.rotate(0.22);
-    ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 6; ctx.lineJoin = 'round';
-    ctx.beginPath(); ctx.moveTo(-42, -120); ctx.lineTo(42, -120); ctx.quadraticCurveTo(46, -20, 0, 0); ctx.quadraticCurveTo(-46, -20, -42, -120); ctx.closePath();
-    ctx.fillStyle = 'rgba(255,255,255,.08)'; ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(-39, -78); ctx.lineTo(39, -78); ctx.quadraticCurveTo(40, -18, 0, -5); ctx.quadraticCurveTo(-40, -18, -39, -78); ctx.closePath();
-    ctx.fillStyle = 'rgba(255,214,120,.85)'; ctx.fill();
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 92); ctx.moveTo(-34, 94); ctx.lineTo(34, 94); ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,.9)';
-    for (const [bx, by, br] of [[-14, -40, 4], [10, -56, 3], [18, -30, 3.5], [-4, -64, 2.5]]) { ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill(); }
-    ctx.restore();
-  }
-}
-
-export interface PosterOptions { headline: string; hideMoney?: boolean; bg?: CanvasImageSource | null; bgW?: number; bgH?: number }
-
-export function drawPoster(canvas: HTMLCanvasElement, t: ShareTrade, o: PosterOptions) {
-  canvas.width = PW; canvas.height = PH;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  const win = t.pnl > 0, loss = t.pnl < 0;
-  const accent = loss ? C.down : GREEN;
-  ctx.textBaseline = 'middle';
-
-  // backdrop: your photo, filled edge to edge, or the built-in scene
-  if (o.bg && o.bgW && o.bgH) {
-    const s = Math.max(PW / o.bgW, PH / o.bgH), w = o.bgW * s, h = o.bgH * s;
-    ctx.drawImage(o.bg, (PW - w) / 2, (PH - h) / 2, w, h);
-  } else scene(ctx, win ? 'happy' : loss ? 'sad' : 'flat');
-  // darken so the words always read
-  let sh = ctx.createLinearGradient(0, 0, 0, PH);
-  sh.addColorStop(0, 'rgba(0,0,0,.42)'); sh.addColorStop(0.3, 'rgba(0,0,0,.08)'); sh.addColorStop(0.62, 'rgba(0,0,0,.5)'); sh.addColorStop(1, 'rgba(0,0,0,.88)');
-  ctx.fillStyle = sh; ctx.fillRect(0, 0, PW, PH);
-  sh = ctx.createLinearGradient(PW * 0.45, 0, PW, 0);
-  sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,.5)');
-  ctx.fillStyle = sh; ctx.fillRect(0, 0, PW, PH * 0.62);
-
-  // brand, top left
-  round(ctx, 64, 60, 60, 60, 17); ctx.fillStyle = '#fff'; ctx.fill();
-  ctx.fillStyle = '#0b0a12'; ctx.font = `700 29px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText('X', 94, 92);
-  ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = `600 36px ${FONT}`; ctx.fillText('TradeX', 142, 91);
-
-  // "Trade Recap" tag, top right, a little crooked like a marker stroke
-  ctx.save(); ctx.translate(PW - 64, 90); ctx.rotate(-0.045);
-  ctx.font = `italic 700 32px ${FONT}`;
-  const tw = ctx.measureText('Trade Recap').width + 52;
-  ctx.fillStyle = accent; ctx.beginPath(); ctx.moveTo(-tw, -26); ctx.lineTo(4, -32); ctx.lineTo(-2, 28); ctx.lineTo(-tw - 6, 32); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#07110b'; ctx.textAlign = 'right'; ctx.fillText('Trade Recap', -24, 0);
-  ctx.restore();
-
-  // four facts along the bottom, from what this trade has
-  const facts = ([
-    t.entry ? ['Entry', t.entry] : null, t.exit ? ['Exit', t.exit] : null,
-    t.r != null ? ['Risk', '1.00R'] : null, t.r != null && t.r > 0 ? ['RR', `1 : ${Math.round(t.r * 100) / 100}`] : null,
-    t.ticks != null ? ['Ticks', signed(t.ticks)] : null, t.held ? ['Held', t.held] : null, t.setup ? ['Setup', t.setup] : null,
-  ].filter(Boolean) as [string, string][]).slice(0, 4);
-  // the card sits on the same bottom line; without facts it is shorter and the picture gets the room
-  const ch = facts.length ? 330 : 212, cardY = 970 - ch;
-
-  // the headline, right side, last word under the marker
-  const words = `“${o.headline.trim() || 'My Trade'}”`.split(/\s+/);
-  let size = 104;
-  const maxW = 470;
-  let lines: string[] = [];
-  for (; size >= 48; size -= 4) {
-    ctx.font = `italic 700 ${size}px ${SERIF}`;
-    lines = [];
-    let line = '';
-    for (const w of words) { const n = line ? `${line} ${w}` : w; if (ctx.measureText(n).width > maxW && line) { lines.push(line); line = w; } else line = n; }
-    if (line) lines.push(line);
-    if (lines.length * size * 1.08 <= cardY - 310 && lines.every(l => ctx.measureText(l).width <= maxW + 40)) break;
-  }
-  const lh = size * 1.08, right = PW - 70;
-  let hy = 210 + lh / 2;
-  ctx.textAlign = 'right';
-  lines.forEach((l, i) => {
-    const last = i === lines.length - 1;
-    if (last) {
-      const ws = l.split(' '), lastWord = ws[ws.length - 1], before = ws.slice(0, -1).join(' ');
-      const lw = ctx.measureText(lastWord).width;
-      ctx.save(); ctx.translate(right - lw / 2, hy); ctx.rotate(-0.03);
-      ctx.fillStyle = accent; ctx.beginPath(); ctx.moveTo(-lw / 2 - 22, -size * 0.52); ctx.lineTo(lw / 2 + 20, -size * 0.58); ctx.lineTo(lw / 2 + 14, size * 0.5); ctx.lineTo(-lw / 2 - 28, size * 0.56); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#07110b'; ctx.textAlign = 'center'; ctx.fillText(lastWord, 0, 4);
-      ctx.restore();
-      if (before) { ctx.fillStyle = '#fff'; ctx.textAlign = 'right'; ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 18; ctx.fillText(before, right - lw - size * 0.42, hy); ctx.shadowBlur = 0; }
-    } else { ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 18; ctx.fillText(l, right, hy); ctx.shadowBlur = 0; }
-    hy += lh;
-  });
-
-  // a hand-drawn arrow down to the card
-  const ax = right - 150, ay = Math.min(hy - lh / 2 + 34, cardY - 96);
-  ctx.strokeStyle = '#fff'; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  ctx.beginPath(); ctx.moveTo(ax + 70, ay); ctx.quadraticCurveTo(ax + 60, ay + 54, ax, ay + 62); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(ax + 26, ay + 40); ctx.lineTo(ax, ay + 62); ctx.lineTo(ax + 30, ay + 78); ctx.stroke();
-
-  // the glass card with the trade
-  const cx = 60, cw = PW - 120;
-  ctx.save(); ctx.shadowColor = accent; ctx.shadowBlur = 44; ctx.globalAlpha = 0.5; round(ctx, cx, cardY, cw, ch, 46); ctx.fillStyle = '#000'; ctx.fill(); ctx.restore();
-  round(ctx, cx, cardY, cw, ch, 46);
-  const cg = ctx.createLinearGradient(0, cardY, 0, cardY + ch);
-  cg.addColorStop(0, 'rgba(26,28,30,.93)'); cg.addColorStop(1, 'rgba(8,9,10,.95)');
-  ctx.fillStyle = cg; ctx.fill(); ctx.strokeStyle = accent; ctx.lineWidth = 3; ctx.stroke();
-
-  // market tile, name and side
-  const sideUp = t.side === 'Long' || t.side === 'Buy';
-  round(ctx, cx + 54, cardY + 52, 108, 108, 28);
-  const tg = ctx.createLinearGradient(cx + 54, cardY + 52, cx + 162, cardY + 160);
-  tg.addColorStop(0, '#7c5cff'); tg.addColorStop(1, '#34e2a0');
-  ctx.fillStyle = tg; ctx.fill();
-  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = `700 44px ${FONT}`;
-  ctx.fillText((t.symbol || '?').replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase(), cx + 108, cardY + 108);
-  ctx.textAlign = 'left'; ctx.fillStyle = '#fff';
-  let ss = 56; ctx.font = `700 ${ss}px ${FONT}`;
-  while (ctx.measureText(t.symbol).width > 300 && ss > 34) { ss -= 4; ctx.font = `700 ${ss}px ${FONT}`; }
-  ctx.fillText(t.symbol, cx + 190, cardY + 84);
-  ctx.font = `700 26px ${FONT}`;
-  const sideText = t.side.toUpperCase(), pw = ctx.measureText(sideText).width + 44;
-  round(ctx, cx + 190, cardY + 118, pw, 44, 22); ctx.fillStyle = sideUp ? GREEN : C.down; ctx.fill();
-  ctx.fillStyle = '#07110b'; ctx.fillText(sideText, cx + 212, cardY + 141);
-  if (t.size) { ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.font = `400 26px ${FONT}`; ctx.fillText(t.size, cx + 190 + pw + 16, cardY + 141); }
-
-  // divider, then the result
-  ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(cx + cw * 0.54, cardY + 46); ctx.lineTo(cx + cw * 0.54, cardY + 164); ctx.stroke();
-  const big = t.r != null ? `${signed(t.r)}R` : o.hideMoney ? (t.ticks != null ? `${signed(t.ticks)} ticks` : win ? 'WIN' : loss ? 'LOSS' : 'FLAT') : money(t.pnl);
-  const small = t.r != null && !o.hideMoney ? money(t.pnl).replace(/^([+-])/, '$1 ') : '';
-  let bs = 88; ctx.font = `italic 800 ${bs}px ${FONT}`;
-  const room = cw * 0.46 - 70;
-  while (ctx.measureText(big).width > room && bs > 44) { bs -= 4; ctx.font = `italic 800 ${bs}px ${FONT}`; }
-  ctx.textAlign = 'right';
-  ctx.save(); ctx.shadowColor = accent; ctx.shadowBlur = 30; ctx.fillStyle = accent; ctx.fillText(big, cx + cw - 54, cardY + (small ? 88 : 106)); ctx.restore();
-  if (small) { ctx.fillStyle = '#fff'; ctx.font = `500 38px ${FONT}`; ctx.fillText(small, cx + cw - 56, cardY + 150); }
-
-  if (facts.length) { ctx.beginPath(); ctx.moveTo(cx + 54, cardY + 196); ctx.lineTo(cx + cw - 54, cardY + 196); ctx.stroke(); }
-
-  const fw = (cw - 108) / Math.max(facts.length, 1);
-  facts.forEach(([k, v], i) => {
-    const fx = cx + 54 + i * fw + (i ? 30 : 0);
-    if (i) { ctx.beginPath(); ctx.moveTo(cx + 54 + i * fw, cardY + 226); ctx.lineTo(cx + 54 + i * fw, cardY + 298); ctx.stroke(); }
-    ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255,255,255,.62)'; ctx.font = `400 28px ${FONT}`; ctx.fillText(k, fx, cardY + 240);
-    let fs = 36; ctx.font = `500 ${fs}px ${FONT}`;
-    while (ctx.measureText(v).width > fw - 44 && fs > 20) { fs -= 2; ctx.font = `500 ${fs}px ${FONT}`; }
-    ctx.fillStyle = '#fff'; ctx.fillText(v, fx, cardY + 284);
-  });
-
-  // date, small, under the card
-  ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.font = `400 24px ${FONT}`;
-  ctx.fillText(`${t.date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}  ·  tradexjournal.vercel.app`, PW / 2, cardY + ch + 46);
-}
