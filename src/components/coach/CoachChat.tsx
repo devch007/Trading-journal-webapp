@@ -1,0 +1,118 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { ArrowUp, RotateCcw } from 'lucide-react';
+import type { Coach } from '../../hooks/useCoach';
+import { EASE } from '../futures/ui';
+
+/** The coach's mark: a soft green orb that breathes while it is thinking */
+export function Orb({ size = 28, live = false }: { size?: number; live?: boolean }) {
+  return (
+    <span className="relative inline-flex shrink-0" style={{ width: size, height: size }} aria-hidden>
+      {live && <motion.span className="absolute inset-0 rounded-full" style={{ background: 'var(--i-up)' }} animate={{ scale: [1, 1.7], opacity: [0.35, 0] }} transition={{ duration: 1.6, repeat: Infinity, ease: 'easeOut' }} />}
+      <span className="absolute inset-0 rounded-full" style={{ background: 'radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--i-up) 55%, white), var(--i-up) 55%, color-mix(in srgb, var(--i-up) 55%, black))', boxShadow: '0 0 18px color-mix(in srgb, var(--i-up) 35%, transparent), inset 0 1px 1px rgba(255,255,255,.35)' }} />
+    </span>
+  );
+}
+
+const TOKEN = /(\*\*[^*\n]+\*\*|`[^`\n]+`|[+\-−]\$[\d,]+(?:\.\d+)?[kK]?)/g;
+function inline(s: string): React.ReactNode[] {
+  return s.split(TOKEN).map((p, i) => {
+    if (!p) return null;
+    if (p.startsWith('**')) return <strong key={i} style={{ fontWeight: 600, color: 'var(--i-tx)' }}>{inline(p.slice(2, -2))}</strong>;
+    if (p.startsWith('`')) return <code key={i} className="ink-tnum px-1 py-0.5 rounded" style={{ background: 'var(--i-chip)', fontSize: '0.92em' }}>{p.slice(1, -1)}</code>;
+    if (/^[+\-−]\$/.test(p)) return <span key={i} className={`ink-tnum ${p[0] === '+' ? 'ink-up' : 'ink-down'}`} style={{ fontWeight: 500 }}>{p}</span>;
+    return <React.Fragment key={i}>{p}</React.Fragment>;
+  });
+}
+
+/** Enough markdown for a coach's answer: headings, bullets, numbered steps, bold */
+export function Md({ text }: { text: string }) {
+  return (
+    <div className="space-y-1.5">
+      {text.split('\n').map((raw, i) => {
+        const l = raw.trimEnd();
+        if (!l.trim()) return <div key={i} className="h-1" />;
+        const h = l.match(/^#{1,4}\s+(.*)$/);
+        if (h) return <p key={i} className="pt-1.5" style={{ fontWeight: 600, color: 'var(--i-tx)' }}>{inline(h[1])}</p>;
+        const b = l.match(/^(\s*)[-•*]\s+(.*)$/);
+        if (b) return <div key={i} className="flex gap-2.5" style={{ paddingLeft: b[1].length >= 2 ? 16 : 0 }}><span className="mt-[9px] w-1 h-1 rounded-full shrink-0" style={{ background: 'var(--i-tx-3)' }} /><p className="min-w-0">{inline(b[2])}</p></div>;
+        const n = l.match(/^\s*(\d+)[.)]\s+(.*)$/);
+        if (n) return <div key={i} className="flex gap-2.5"><span className="ink-tnum ink-t3 shrink-0 w-4 text-right">{n[1]}.</span><p className="min-w-0">{inline(n[2])}</p></div>;
+        return <p key={i}>{inline(l)}</p>;
+      })}
+    </div>
+  );
+}
+
+export const DEFAULT_ASKS = ['How did I trade this week?', 'What is my biggest leak?', 'What should I focus on next session?', 'Am I overtrading?'];
+
+export function CoachChat({ coach, asks = DEFAULT_ASKS, roomy = false }: { coach: Coach; asks?: string[]; roomy?: boolean }) {
+  const { messages, busy, send, clear, rows } = coach;
+  const [text, setText] = useState('');
+  const end = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [messages.length, busy]);
+  useEffect(() => { const t = box.current; if (t) { t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, 140)}px`; } }, [text]);
+
+  const submit = (q = text) => { if (!q.trim() || busy) return; setText(''); send(q); };
+  const pad = roomy ? 'px-5 sm:px-8' : 'px-4 sm:px-5';
+
+  return (
+    <div className="flex flex-col h-full min-h-0">
+      <div className={`flex-1 min-h-0 overflow-y-auto ink-scroll ${pad} py-5`}>
+        <div className={roomy ? 'max-w-[720px] mx-auto' : ''}>
+          {messages.length === 0 ? (
+            <div className="flex flex-col items-center text-center pt-[8vh] pb-4">
+              <Orb size={roomy ? 56 : 44} live />
+              <h3 className={`${roomy ? 'text-[24px]' : 'text-[19px]'} ink-grad mt-5`}>Ask about your trading</h3>
+              <p className="text-[13px] ink-t3 mt-1.5 max-w-[340px]">{rows.length ? `I have read all ${rows.length} of your trades, your tags, notes and account limits.` : 'Log a few trades and I can start finding your patterns.'}</p>
+              <div className={`grid gap-2 mt-6 w-full ${roomy ? 'sm:grid-cols-2 max-w-[520px]' : ''}`}>
+                {asks.map((a, i) => (
+                  <motion.button key={a} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 * i, ease: EASE }} onClick={() => submit(a)} className="ink-well text-left text-[13px] px-3.5 py-2.5 cursor-pointer hover:opacity-80 transition-opacity">{a}</motion.button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {messages.map(m => m.role === 'user' ? (
+                <motion.div key={m.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ ease: EASE, duration: 0.3 }} className="flex justify-end">
+                  <div className="max-w-[85%] text-[13.5px] leading-relaxed px-3.5 py-2.5 rounded-2xl rounded-br-md whitespace-pre-wrap" style={{ background: 'var(--i-cta)', color: 'var(--i-cta-tx)' }}>{m.content}</div>
+                </motion.div>
+              ) : (
+                <motion.div key={m.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ ease: EASE, duration: 0.35 }} className="flex gap-3">
+                  <span className="mt-0.5"><Orb size={22} /></span>
+                  <div className={`min-w-0 flex-1 text-[13.5px] leading-relaxed ${m.error ? '' : 'ink-t2'}`} style={m.error ? { color: 'var(--i-warn)' } : undefined}><Md text={m.content} /></div>
+                </motion.div>
+              ))}
+              <AnimatePresence>
+                {busy && (
+                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex items-center gap-3">
+                    <Orb size={22} live />
+                    <span className="text-[13px] ink-t3">Reading your journal<motion.span animate={{ opacity: [0.2, 1, 0.2] }} transition={{ duration: 1.4, repeat: Infinity }}>…</motion.span></span>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          )}
+          <div ref={end} className="h-2" />
+        </div>
+      </div>
+
+      <div className={`${pad} pb-4 pt-2 shrink-0`}>
+        <div className={roomy ? 'max-w-[720px] mx-auto' : ''}>
+          <div className="flex items-end gap-2 rounded-2xl pl-4 pr-2 py-2 border transition-colors focus-within:border-[var(--i-line-2)]" style={{ background: 'var(--i-raised)', borderColor: 'var(--i-line)' }}>
+            <textarea ref={box} rows={1} value={text} onChange={e => setText(e.target.value)} placeholder="Ask your coach…" aria-label="Message the coach"
+              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } }}
+              className="flex-1 min-w-0 bg-transparent resize-none outline-none text-[14px] leading-6 py-1 placeholder:text-[var(--i-tx-4)]" style={{ color: 'var(--i-tx)' }} />
+            <button onClick={() => submit()} disabled={!text.trim() || busy} aria-label="Send" className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-opacity disabled:opacity-30 disabled:cursor-default" style={{ background: 'var(--i-cta)', color: 'var(--i-cta-tx)' }}><ArrowUp className="w-4 h-4" /></button>
+          </div>
+          <div className="flex items-center justify-between mt-2 px-1">
+            <span className="text-[11px] ink-t4">Coaching on your own journal, not market advice.</span>
+            {messages.length > 0 && <button onClick={clear} className="text-[11px] ink-t3 inline-flex items-center gap-1 cursor-pointer hover:opacity-80"><RotateCcw className="w-3 h-3" /> New chat</button>}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

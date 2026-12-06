@@ -1,0 +1,63 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { supabase } from '../lib/supabase';
+import { getAiApiKey } from '../lib/aiVision';
+import { useAuth } from '../contexts/AuthContext';
+import { coachSystemPrompt, findInsights, normalize, type CoachData } from '../lib/coachContext';
+
+export interface CoachMessage { id: string; role: 'user' | 'ai'; content: string; at: number; error?: boolean }
+
+const KEEP = 60;
+const key = (uid?: string) => `tradex_coach_chat_${uid || 'anon'}`;
+const load = (uid?: string): CoachMessage[] => { try { return JSON.parse(localStorage.getItem(key(uid)) || '[]'); } catch { return []; } };
+
+/** The AI coach: one conversation per user, kept on this device, with the whole journal as context */
+export function useCoach(data: CoachData) {
+  const { user } = useAuth() as any;
+  const uid: string | undefined = user?.id;
+  const [messages, setMessages] = useState<CoachMessage[]>(() => load(uid));
+  const [busy, setBusy] = useState(false);
+  const ref = useRef(messages); ref.current = messages;
+
+  useEffect(() => { setMessages(load(uid)); }, [uid]);
+  useEffect(() => { try { localStorage.setItem(key(uid), JSON.stringify(messages.slice(-KEEP))); } catch {} }, [messages, uid]);
+
+  const rows = useMemo(() => normalize(data), [data.cfd, data.fut, data.cfdAccounts, data.futAccounts]);
+  const insights = useMemo(() => findInsights(rows), [rows]);
+
+  const send = useCallback(async (text: string) => {
+    const q = text.trim();
+    if (!q || busy) return;
+    const history = ref.current.filter(m => !m.error).slice(-10);
+    setMessages(m => [...m, { id: `u${Date.now()}`, role: 'user', content: q, at: Date.now() }]);
+    setBusy(true);
+    let reply = '', error = '';
+    try {
+      const { data: s } = await supabase.auth.getSession();
+      const token = s.session?.access_token;
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({
+          messages: [
+            { role: 'system', content: coachSystemPrompt(data) },
+            ...history.map(m => ({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.content })),
+            { role: 'user', content: q },
+          ],
+          userKey: getAiApiKey() || undefined,
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (res.ok && body.reply) reply = body.reply;
+      else error = body.message || (typeof body.error === 'string' && body.error !== 'API_KEY_REQUIRED' ? body.error : '') || (res.status === 404 ? 'The coach is not available on this build.' : 'The coach is not set up yet. Add the Claude API key on the server.');
+    } catch {
+      error = 'Could not reach the coach. Check your connection and try again.';
+    }
+    setMessages(m => [...m, { id: `a${Date.now()}`, role: 'ai', content: reply || error, at: Date.now(), error: !reply }]);
+    setBusy(false);
+  }, [busy, data]);
+
+  const clear = useCallback(() => setMessages([]), []);
+  return { messages, busy, send, clear, rows, insights };
+}
+
+export type Coach = ReturnType<typeof useCoach>;

@@ -17,7 +17,7 @@ const Accounts = lazy(() => import('./pages/Accounts').then(m => ({ default: m.A
 const Trades = lazy(() => import('./pages/Trades').then(m => ({ default: m.Trades })));
 const Journal = lazy(() => import('./pages/Journal').then(m => ({ default: m.Journal })));
 const Futures = lazy(() => import('./pages/Futures').then(m => ({ default: m.Futures })));
-const AIEngine = lazy(() => import('./pages/AIEngine').then(m => ({ default: m.AIEngine })));
+const AIEngine = lazy(() => import('./pages/Coach').then(m => ({ default: m.Coach })));
 const PreTradeCheckout = lazy(() => import('./pages/PreTradeCheckout').then(m => ({ default: m.PreTradeCheckout })));
 const Profile = lazy(() => import('./pages/Profile').then(m => ({ default: m.Profile })));
 const Settings = lazy(() => import('./pages/Settings').then(m => ({ default: m.Settings })));
