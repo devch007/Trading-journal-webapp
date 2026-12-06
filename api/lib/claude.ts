@@ -14,8 +14,8 @@ async function getClient(): Promise<Anthropic> {
   if (!client) {
     // Loaded on first use so a problem loading the SDK is reported as a normal error.
     const { default: Sdk } = await import('@anthropic-ai/sdk');
-    // The key stays in the server environment. Trimmed in case it was pasted with spaces or a line break.
-    client = new Sdk({ apiKey: (process.env.ANTHROPIC_API_KEY || '').trim(), timeout: 50_000, maxRetries: 1 });
+    // The key stays in the server environment. Spaces and line breaks from pasting are removed.
+    client = new Sdk({ apiKey: (process.env.ANTHROPIC_API_KEY || '').replace(/\s+/g, ''), timeout: 50_000, maxRetries: 1 });
   }
   return client;
 }
@@ -62,7 +62,9 @@ export async function askCoach(opts: {
 export function coachErrorMessage(err: unknown): { status: number; message: string } {
   if (err instanceof CoachRefusal) return { status: 422, message: err.message };
   const e = err as { status?: number; name?: string; message?: string } | null;
-  const detail = String(e?.message || '').replace(/sk-ant-[\w-]+/g, '[key]').slice(0, 220);
+  const text = String(e?.message || '');
+  // Header errors quote the credential, so they are never passed on.
+  const detail = /header|bearer|sk-ant/i.test(text) ? 'the API key saved on the server is malformed' : text.slice(0, 220);
   switch (e?.status) {
     case 401: return { status: 500, message: 'Claude rejected the API key saved on the server. Check the key in Vercel.' };
     case 403: return { status: 500, message: `This API key is not allowed to do that: ${detail}` };
