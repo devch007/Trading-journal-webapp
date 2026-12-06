@@ -5,7 +5,7 @@
 
 export interface SavedBg { id: string; url: string }
 
-export const MAX_BGS = 8;
+export const MAX_BGS = 12;
 export const BG_DOC = 'share_backgrounds';
 const DB = 'tradex-share', STORE = 'kv', KEY = 'backgrounds';
 

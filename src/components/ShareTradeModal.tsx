@@ -108,10 +108,11 @@ export function ShareTradeModal({ trade, onClose }: { trade: ShareTrade | null; 
 
   const say = (text: string, ok = true) => { setNote({ text, ok }); play(ok ? "success" : "error"); };
 
-  const add = async (files: FileList | null) => {
-    if (!files?.length) return;
+  const add = async (given: FileList | File[] | null) => {
+    const files = Array.from(given || []).filter(f => f.type.startsWith("image/"));
+    if (!files.length) return;
     let list = bgs, last = "";
-    for (const f of Array.from(files)) {
+    for (const f of files) {
       if (list.length >= MAX_BGS) { say(`You can keep ${MAX_BGS} pictures. Remove one to add another.`, false); break; }
       try { const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`; list = [...list, { id, url: await shrinkImage(f) }]; last = id; }
       catch { say("That file is not a picture this browser can read.", false); }
@@ -123,6 +124,17 @@ export function ShareTradeModal({ trade, onClose }: { trade: ShareTrade | null; 
     const { [id]: _gone, ...rest } = prefs.pos;
     set({ pos: rest, ...(photoId === id ? { bg: "scene:coach" } : {}) });
   };
+
+  // Pictures can also be pasted, or dropped anywhere on the window
+  const addRef = useRef(add);
+  addRef.current = add;
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const paste = (e: ClipboardEvent) => { const f = Array.from(e.clipboardData?.files || []); if (f.some(x => x.type.startsWith("image/"))) { e.preventDefault(); addRef.current(f); } };
+    window.addEventListener("paste", paste);
+    return () => window.removeEventListener("paste", paste);
+  }, [open]);
 
   // Drag the preview to move your picture
   const drag = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
@@ -180,7 +192,9 @@ export function ShareTradeModal({ trade, onClose }: { trade: ShareTrade | null; 
         <button className={canShare ? "ink-btn-ghost" : "ink-btn"} onClick={download}><Download className="w-3.5 h-3.5" /> Download</button>
         {canShare && <button className="ink-btn" onClick={share}><Share2 className="w-3.5 h-3.5" /> Share</button>}
       </>}>
-      <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_292px]">
+      <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_292px] rounded-[20px] transition-shadow" style={over ? { boxShadow: "0 0 0 2px var(--i-violet)" } : undefined}
+        onDragOver={e => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setOver(true); } }} onDragLeave={() => setOver(false)}
+        onDrop={e => { if (e.dataTransfer.files.length) { e.preventDefault(); setOver(false); add(e.dataTransfer.files); } }}>
         <div className="min-w-0">
           <div className="flex items-center justify-center rounded-[20px] p-3 md:min-h-[456px]" style={{ background: "var(--i-well, rgb(0 0 0 / .25))" }}>
             <canvas ref={canvas} onPointerDown={down} onPointerMove={move} onPointerUp={() => (drag.current = null)} onPointerCancel={() => (drag.current = null)}
@@ -207,7 +221,7 @@ export function ShareTradeModal({ trade, onClose }: { trade: ShareTrade | null; 
             </button>
             <input ref={pick} type="file" accept="image/*" multiple className="hidden" onChange={e => { add(e.target.files); e.target.value = ""; }} />
           </div>
-          <p className="text-[11.5px] ink-t3 px-1">{photo ? "Drag the preview to move your picture." : `Add up to ${MAX_BGS} pictures of your own. They are saved to your account.`}</p>
+          <p className="text-[11.5px] ink-t3 px-1">{photo ? "Drag the preview to move your picture." : `Add up to ${MAX_BGS} pictures of your own: press Add, drop them here, or paste. They are saved to your account.`}</p>
         </div>
 
         <div className="space-y-4 min-w-0">
