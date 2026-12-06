@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { X, Plus, Trash2, AlertCircle, CheckCircle2, Square, CheckSquare, Layers } from 'lucide-react';
+import { Plus, Trash2, Check, Layers } from 'lucide-react';
+import { Modal, money, tone } from './futures/ui';
 import { useStrategies } from '../contexts/StrategyContext';
 
 export interface ExtractedTrade {
@@ -53,6 +54,7 @@ export function ImportTradesModal({ isOpen, onClose, onSave, initialData }: Impo
       } else {
         setTrades([]);
       }
+      setSelectedIds([]);
     }
   }, [isOpen, initialData]);
 
@@ -78,6 +80,7 @@ export function ImportTradesModal({ isOpen, onClose, onSave, initialData }: Impo
 
   const handleRemoveRow = (id: string) => {
     setTrades(trades.filter(t => t.id !== id));
+    setSelectedIds(prev => prev.filter(i => i !== id));
   };
 
   const handleChange = (id: string, field: keyof ExtractedTrade, value: any) => {
@@ -162,308 +165,194 @@ export function ImportTradesModal({ isOpen, onClose, onSave, initialData }: Impo
     onClose();
   };
 
-  if (!isOpen) return null;
+  const allPicked = trades.length > 0 && selectedIds.length === trades.length;
+  const toggleAll = () => setSelectedIds(allPicked ? [] : trades.map(t => t.id));
+  const hasInvalid = trades.some(t => !t.symbol || t.volume === '' || t.profit === '');
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-      <div className="bg-[#0A0A0A] border border-white/10 rounded-2xl w-full max-w-5xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-        
-        {/* Header */}
-        <div className="flex justify-between items-center p-6 border-b border-white/5">
-          <div>
-            <h2 className="type-h1 text-white">Review Extracted Trades</h2>
-            <p className="type-body mt-1">Verify and edit AI-extracted trades before saving to your journal.</p>
-          </div>
-          <button 
-            onClick={onClose}
-            className="p-2 hover:bg-white/5 rounded-full transition-colors text-gray-400 hover:text-white"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Table Content */}
-        <div className="flex-1 overflow-auto p-6">
-          <div className="min-w-[1100px]">
-            <div className="grid grid-cols-[auto_1.2fr_1.5fr_0.8fr_0.8fr_1fr_1fr_0.8fr_0.8fr_0.8fr_1fr_0.8fr_auto] gap-3 mb-4 px-4 type-label text-[10px]">
-              <div className="w-5 text-center">
-                <button 
-                  onClick={() => {
-                    if (selectedIds.length === trades.length && trades.length > 0) {
-                      setSelectedIds([]);
-                    } else {
-                      setSelectedIds(trades.map(t => t.id));
-                    }
-                  }}
-                  className="hover:text-primary transition-colors mt-0.5"
-                >
-                  {selectedIds.length === trades.length && trades.length > 0 ? (
-                    <CheckSquare className="w-4 h-4 text-primary" />
-                  ) : (
-                    <Square className="w-4 h-4 text-gray-500" />
-                  )}
-                </button>
-              </div>
-              <div>Date / Time</div>
-              <div>Symbol</div>
-              <div>Type</div>
-              <div>Volume</div>
-              <div>Entry Price</div>
-              <div>Exit Price</div>
-              <div>Profit</div>
-              <div>Session</div>
-              <div>Close</div>
-              <div>Strategy</div>
-              <div>Comm.</div>
-              <div className="w-10 text-center">Act</div>
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      width={1180}
+      title="Check the trades before saving"
+      sub="These were read from your screenshot. Fix anything that looks wrong, then save."
+      footer={
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full">
+          <div className="flex items-center gap-6 sm:mr-auto">
+            <div>
+              <div className="ink-label">Trades</div>
+              <div className="text-[17px] ink-num mt-0.5">{summary.totalTrades}</div>
             </div>
+            <div>
+              <div className="ink-label">Total P&L</div>
+              <div className={`text-[17px] ink-num mt-0.5 ${tone(summary.totalProfit)}`}>{money(summary.totalProfit)}</div>
+            </div>
+            {hasInvalid && <span className="text-[12px] ink-down">Some rows are missing a symbol, size or profit.</span>}
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button className="ink-btn-ghost" onClick={onClose}>Cancel</button>
+            <button className="ink-btn" onClick={handleSave} disabled={trades.length === 0}>Save {trades.length || ''} trade{trades.length === 1 ? '' : 's'}</button>
+          </div>
+        </div>
+      }
+    >
+      <div className="lg:overflow-x-auto ink-scroll">
+        <div className="lg:min-w-[1080px]">
+          {trades.length > 0 && (
+            <div className={`hidden lg:grid ${COLS} gap-2 px-3 pb-2 ink-label items-center`}>
+              <Tick on={allPicked} onClick={toggleAll} label="Select all" />
+              <span>Date and time</span><span>Symbol</span><span>Side</span><span>Lots</span><span>Entry</span><span>Exit</span><span>Profit</span><span>Session</span><span>Closed by</span><span>Strategy</span><span>Fees</span><span />
+            </div>
+          )}
 
-            <div className="flex flex-col gap-3">
-              {trades.map((trade) => {
-                const isInvalid = !trade.symbol || trade.volume === '' || trade.profit === '';
-                
-                return (
-                  <div 
-                    key={trade.id} 
-                    className={`grid grid-cols-[auto_1.2fr_1.5fr_0.8fr_0.8fr_1fr_1fr_0.8fr_0.8fr_0.8fr_1fr_0.8fr_auto] gap-3 items-center p-3 rounded-xl border bg-[#12121A] transition-colors ${isInvalid ? 'border-[#E5534B]/50' : 'border-white/5 hover:border-white/20'}`}
-                  >
-                    {/* Checkbox */}
-                    <div className="flex justify-center">
-                      <button 
-                        onClick={() => toggleSelection(trade.id)}
-                        className="p-1 hover:bg-white/5 rounded transition-colors"
-                      >
-                        {selectedIds.includes(trade.id) ? (
-                          <CheckSquare className="w-4 h-4 text-primary" />
-                        ) : (
-                          <Square className="w-4 h-4 text-gray-600" />
-                        )}
-                      </button>
-                    </div>
+          {trades.length === 0 && (
+            <div className="ink-well py-10 px-6 text-center">
+              <h3 className="text-[15px]">No trades to review</h3>
+              <p className="text-[13px] ink-t3 mt-1.5">Add a row to enter one by hand.</p>
+            </div>
+          )}
 
-                    {/* Date / Time */}
-                    <div>
-                      <input
-                        type="text"
-                        value={trade.date_time || ''}
-                        onChange={(e) => handleChange(trade.id, 'date_time', e.target.value)}
-                        placeholder="2026.04.03 14:30"
-                        className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-[12px] text-[#A7A7A7] tnum focus:outline-none focus:border-primary transition-colors placeholder:text-[#6A6A6A]"
-                      />
-                    </div>
+          <div className="flex flex-col gap-2">
+            {trades.map((trade) => {
+              const isInvalid = !trade.symbol || trade.volume === '' || trade.profit === '';
+              const picked = selectedIds.includes(trade.id);
+              const profit = parseFloat(trade.profit as string);
+              const strategyNames = strategies.map(s => s.name);
+              return (
+                <div
+                  key={trade.id}
+                  className={`ink-well grid grid-cols-2 sm:grid-cols-3 ${LG_COLS} gap-2 items-end lg:items-center p-3`}
+                  style={{ borderColor: isInvalid ? 'color-mix(in srgb, var(--i-down) 50%, transparent)' : picked ? 'var(--i-line-2)' : undefined }}
+                >
+                  <div className="col-span-2 sm:col-span-3 lg:col-span-1 flex items-center justify-between">
+                    <span className="inline-flex items-center gap-2 text-[12px] ink-t3">
+                      <Tick on={picked} onClick={() => toggleSelection(trade.id)} label="Select trade" />
+                      <span className="lg:hidden">Select</span>
+                    </span>
+                    <button onClick={() => handleRemoveRow(trade.id)} className="ink-icon-btn lg:hidden" aria-label="Remove trade"><Trash2 className="w-4 h-4" /></button>
+                  </div>
 
-                    {/* Symbol */}
-                    <div className="relative">
-                      <input 
-                        type="text" 
-                        value={trade.symbol}
-                        onChange={(e) => handleChange(trade.id, 'symbol', e.target.value.toUpperCase())}
-                        placeholder="EURUSD"
-                        className={`w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-primary transition-colors ${trade.confidence ? 'pr-16' : ''}`}
-                      />
+                  <Cell label="Date and time">
+                    <input type="text" value={trade.date_time || ''} onChange={(e) => handleChange(trade.id, 'date_time', e.target.value)} placeholder="2026.04.03 14:30" className={`${INPUT} ink-tnum`} />
+                  </Cell>
+
+                  <Cell label="Symbol">
+                    <div className="flex gap-1">
+                      <input type="text" value={trade.symbol} onChange={(e) => handleChange(trade.id, 'symbol', e.target.value.toUpperCase())} placeholder="EURUSD" className={`${INPUT} min-w-0 flex-1`} />
                       {trade.confidence && (
-                        <div className="absolute right-2 top-1/2 -translate-y-1/2 z-10">
-                          <select 
-                            value={trade.confidence}
-                            onChange={(e) => handleChange(trade.id, 'confidence', e.target.value)}
-                            className={`bg-black/50 border border-white/10 rounded px-1.5 py-0.5 type-micro text-[10px] cursor-pointer focus:outline-none hover:bg-white/10 transition-colors appearance-none text-center min-w-[45px] ${
-                              trade.confidence === 'High' ? 'text-[#1ED760]' : 
-                              trade.confidence === 'Medium' ? 'text-yellow-400' : 'text-[#E5534B]'
-                            }`}
-                          >
-                            <option value="High" className="bg-[#1a1a24] text-[#1ED760]">High</option>
-                            <option value="Medium" className="bg-[#1a1a24] text-yellow-400">Med</option>
-                            <option value="Low" className="bg-[#1a1a24] text-[#E5534B]">Low</option>
-                          </select>
-                        </div>
+                        <select
+                          value={trade.confidence}
+                          onChange={(e) => handleChange(trade.id, 'confidence', e.target.value)}
+                          className={`${INPUT} !w-[70px] shrink-0`}
+                          style={{ color: trade.confidence === 'High' ? 'var(--i-up)' : trade.confidence === 'Medium' ? 'var(--i-warn)' : 'var(--i-down)' }}
+                          aria-label="How sure the reading is"
+                          title="How sure the reading is"
+                        >
+                          <option value="High">High</option>
+                          <option value="Medium">Med</option>
+                          <option value="Low">Low</option>
+                        </select>
                       )}
                     </div>
+                  </Cell>
 
-                    {/* Type */}
-                    <div>
-                      <select 
-                        value={trade.type}
-                        onChange={(e) => handleChange(trade.id, 'type', e.target.value)}
-                        className={`w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-sm font-bold focus:outline-none focus:border-primary transition-colors appearance-none ${trade.type === 'BUY' ? 'text-primary' : 'text-[#E5534B]'}`}
-                      >
-                        <option value="BUY">BUY</option>
-                        <option value="SELL">SELL</option>
-                      </select>
-                    </div>
+                  <Cell label="Side">
+                    <select value={trade.type} onChange={(e) => handleChange(trade.id, 'type', e.target.value)} className={`${INPUT} ${trade.type === 'BUY' ? 'ink-up' : 'ink-down'}`}>
+                      <option value="BUY">Buy</option>
+                      <option value="SELL">Sell</option>
+                    </select>
+                  </Cell>
 
-                    {/* Volume */}
-                    <div>
-                      <input 
-                        type="number" 
-                        step="0.01"
-                        value={trade.volume}
-                        onChange={(e) => handleChange(trade.id, 'volume', e.target.value)}
-                        placeholder="1.00"
-                        className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-primary transition-colors"
-                      />
-                    </div>
+                  <Cell label="Lots">
+                    <input type="number" step="0.01" value={trade.volume} onChange={(e) => handleChange(trade.id, 'volume', e.target.value)} placeholder="1.00" className={`${INPUT} ink-tnum`} />
+                  </Cell>
 
-                    {/* Entry Price */}
-                    <div>
-                      <input 
-                        type="number" 
-                        step="0.00001"
-                        value={trade.entry_price}
-                        onChange={(e) => handleChange(trade.id, 'entry_price', e.target.value)}
-                        placeholder="0.0000"
-                        className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-primary transition-colors tnum"
-                      />
-                    </div>
+                  <Cell label="Entry">
+                    <input type="number" step="0.00001" value={trade.entry_price} onChange={(e) => handleChange(trade.id, 'entry_price', e.target.value)} placeholder="0.0000" className={`${INPUT} ink-tnum`} />
+                  </Cell>
 
-                    {/* Exit Price */}
-                    <div>
-                      <input 
-                        type="number" 
-                        step="0.00001"
-                        value={trade.exit_price}
-                        onChange={(e) => handleChange(trade.id, 'exit_price', e.target.value)}
-                        placeholder="0.0000"
-                        className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-primary transition-colors tnum"
-                      />
-                    </div>
+                  <Cell label="Exit">
+                    <input type="number" step="0.00001" value={trade.exit_price} onChange={(e) => handleChange(trade.id, 'exit_price', e.target.value)} placeholder="0.0000" className={`${INPUT} ink-tnum`} />
+                  </Cell>
 
-                    {/* Profit */}
-                    <div>
-                      <input 
-                        type="number" 
-                        step="0.01"
-                        value={trade.profit}
-                        onChange={(e) => handleChange(trade.id, 'profit', e.target.value)}
-                        placeholder="0.00"
-                        className={`w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-sm font-bold focus:outline-none focus:border-primary transition-colors tnum ${parseFloat(trade.profit as string) >= 0 ? 'text-[#1ED760]' : 'text-[#E5534B]'}`}
-                      />
-                    </div>
+                  <Cell label="Profit">
+                    <input type="number" step="0.01" value={trade.profit} onChange={(e) => handleChange(trade.id, 'profit', e.target.value)} placeholder="0.00" className={`${INPUT} ink-tnum ${profit > 0 ? 'ink-up' : profit < 0 ? 'ink-down' : ''}`} />
+                  </Cell>
 
-                    {/* Session */}
-                    <div>
-                      <select 
-                        value={trade.session}
-                        onChange={(e) => handleChange(trade.id, 'session', e.target.value)}
-                        className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-primary transition-colors appearance-none"
-                      >
-                        <option value="Asian">Asian</option>
-                        <option value="London">London</option>
-                        <option value="NY">NY</option>
-                        <option value="Else">Else</option>
-                      </select>
-                    </div>
+                  <Cell label="Session">
+                    <select value={trade.session} onChange={(e) => handleChange(trade.id, 'session', e.target.value)} className={INPUT}>
+                      <option value="Asian">Asian</option>
+                      <option value="London">London</option>
+                      <option value="NY">NY</option>
+                      <option value="Else">Other</option>
+                    </select>
+                  </Cell>
 
-                    {/* Close Reason */}
-                    <div>
-                      <select 
-                        value={trade.close_reason || 'Unknown'}
-                        onChange={(e) => handleChange(trade.id, 'close_reason', e.target.value)}
-                        className={`w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary transition-colors appearance-none ${
-                          trade.close_reason === 'Stop loss' ? 'text-[#E5534B]' : 
-                          trade.close_reason === 'Take profit' ? 'text-[#1ED760]' : 
-                          trade.close_reason === 'Market' ? 'text-blue-400' : 'text-white'
-                        }`}
-                      >
-                        <option value="Market">Market</option>
-                        <option value="Stop loss">Stop loss</option>
-                        <option value="Take profit">Take profit</option>
-                        <option value="Unknown">Unknown</option>
-                      </select>
-                    </div>
+                  <Cell label="Closed by">
+                    <select
+                      value={trade.close_reason || 'Unknown'}
+                      onChange={(e) => handleChange(trade.id, 'close_reason', e.target.value)}
+                      className={`${INPUT} ${trade.close_reason === 'Stop loss' ? 'ink-down' : trade.close_reason === 'Take profit' ? 'ink-up' : ''}`}
+                    >
+                      <option value="Market">Market</option>
+                      <option value="Stop loss">Stop loss</option>
+                      <option value="Take profit">Take profit</option>
+                      <option value="Unknown">Unknown</option>
+                    </select>
+                  </Cell>
 
-                    {/* Strategy */}
-                    <div>
-                      <select 
-                        value={trade.strategy || ''}
-                        onChange={(e) => handleChange(trade.id, 'strategy', e.target.value)}
-                        className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-primary transition-colors appearance-none"
-                      >
-                        <option value="">— None —</option>
-                        {strategies.map(s => (
-                          <option key={s.id} value={s.name}>{s.name}</option>
-                        ))}
-                      </select>
-                    </div>
+                  <Cell label="Strategy">
+                    <select value={trade.strategy || ''} onChange={(e) => handleChange(trade.id, 'strategy', e.target.value)} className={INPUT}>
+                      <option value="">None</option>
+                      {trade.strategy && !strategyNames.includes(trade.strategy) && <option value={trade.strategy}>{trade.strategy}</option>}
+                      {strategies.map(s => <option key={s.id} value={s.name}>{s.name}</option>)}
+                    </select>
+                  </Cell>
 
-                    {/* Commission */}
-                    <div>
-                      <input 
-                        type="number" 
-                        step="0.01"
-                        value={trade.commission}
-                        onChange={(e) => handleChange(trade.id, 'commission', e.target.value)}
-                        placeholder="0.00"
-                        className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-primary transition-colors tnum"
-                      />
-                    </div>
+                  <Cell label="Fees">
+                    <input type="number" step="0.01" value={trade.commission} onChange={(e) => handleChange(trade.id, 'commission', e.target.value)} placeholder="0.00" className={`${INPUT} ink-tnum`} />
+                  </Cell>
 
-                    {/* Actions */}
-                    <div className="flex justify-center">
-                      <button 
-                        onClick={() => handleRemoveRow(trade.id)}
-                        className="p-2 text-gray-500 hover:text-[#E5534B] hover:bg-[#E5534B]/10 rounded-lg transition-colors"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                  <button onClick={() => handleRemoveRow(trade.id)} className="ink-icon-btn hidden lg:inline-flex" aria-label="Remove trade"><Trash2 className="w-4 h-4" /></button>
+                </div>
+              );
+            })}
+          </div>
 
-            <div className="flex gap-3">
-              <button 
-                onClick={handleAddRow}
-                className="mt-4 flex items-center gap-2 text-sm font-bold text-primary hover:text-primary/80 transition-colors px-4 py-2 rounded-lg hover:bg-primary/10"
-              >
-                <Plus className="w-4 h-4" />
-                Add Trade
+          <div className="flex flex-wrap items-center gap-2 mt-4">
+            <button onClick={handleAddRow} className="ink-btn-ghost ink-btn-sm"><Plus className="w-3.5 h-3.5" /> Add a row</button>
+            {selectedIds.length > 1 && (
+              <button onClick={handleClubSelected} className="ink-btn-ghost ink-btn-sm" title="Combine the selected rows into one trade">
+                <Layers className="w-3.5 h-3.5" /> Merge {selectedIds.length} into one
               </button>
-              {selectedIds.length > 1 && (
-                <button 
-                  onClick={handleClubSelected}
-                  className="mt-4 flex items-center gap-2 text-sm font-bold text-[#E2A233] hover:text-[#E2A233]/80 transition-colors px-4 py-2 rounded-lg hover:bg-[#E2A233]/10"
-                >
-                  <Layers className="w-4 h-4" />
-                  Club Selected ({selectedIds.length})
-                </button>
-              )}
-            </div>
+            )}
+            <span className="text-[12px] ink-t4">Leave fees at 0 to use your account's commission rate.</span>
           </div>
         </div>
-
-        {/* Footer & Summary */}
-        <div className="p-6 border-t border-white/5 bg-[#12121A] flex justify-between items-center">
-          <div className="flex gap-8">
-            <div>
-              <p className="text-xs text-gray-500 font-bold uppercase tracking-wider mb-1">Total Trades</p>
-              <p className="text-xl font-bold text-white">{summary.totalTrades}</p>
-            </div>
-            <div>
-              <p className="text-xs text-gray-500 font-bold uppercase tracking-wider mb-1">Total P&L</p>
-              <p className={`text-xl font-bold ${summary.totalProfit >= 0 ? 'text-[#1ED760]' : 'text-[#E5534B]'}`}>
-                {summary.totalProfit >= 0 ? '+' : '-'}${Math.abs(summary.totalProfit).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex gap-3">
-            <button 
-              onClick={onClose}
-              className="px-6 py-2.5 rounded-full font-bold text-sm text-white hover:bg-white/5 transition-colors"
-            >
-              Cancel
-            </button>
-            <button 
-              onClick={handleSave}
-              className="px-6 py-2.5 rounded-full font-bold text-sm bg-primary hover:bg-primary/90 text-background transition-all shadow-[0_0_20px_rgba(59,130,246,0.3)] hover:shadow-[0_0_30px_rgba(59,130,246,0.5)]"
-            >
-              Save Trades
-            </button>
-          </div>
-        </div>
-
       </div>
-    </div>
+    </Modal>
+  );
+}
+
+const COLS = "grid-cols-[18px_1.5fr_1.7fr_0.8fr_0.8fr_1fr_1fr_0.9fr_0.9fr_1.1fr_1.1fr_0.8fr_32px]";
+const LG_COLS = "lg:grid-cols-[18px_1.5fr_1.7fr_0.8fr_0.8fr_1fr_1fr_0.9fr_0.9fr_1.1fr_1.1fr_0.8fr_32px]";
+const INPUT = "ink-input !pl-2.5 !py-2 !text-[12.5px]";
+
+/** A field that shows its own label on small screens, where the column header is hidden */
+function Cell({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block min-w-0">
+      <span className="ink-label block mb-1 lg:hidden">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function Tick({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
+  return (
+    <button type="button" role="checkbox" aria-checked={on} aria-label={label} onClick={onClick} className="w-[18px] h-[18px] shrink-0 rounded-[5px] inline-flex items-center justify-center cursor-pointer transition-colors"
+      style={{ background: on ? 'var(--i-cta)' : 'transparent', border: `1px solid ${on ? 'transparent' : 'var(--i-line-2)'}`, color: 'var(--i-cta-tx)' }}>
+      {on && <Check className="w-3 h-3" strokeWidth={3} />}
+    </button>
   );
 }

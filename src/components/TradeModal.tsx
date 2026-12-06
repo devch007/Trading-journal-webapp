@@ -1,10 +1,15 @@
 import React, { useState, useEffect } from "react";
 import { X } from "lucide-react";
-import DatePicker from "react-datepicker";
-import "react-datepicker/dist/react-datepicker.css";
+import { format } from "date-fns";
 import { useAccountContext } from "../contexts/AccountContext";
 import { useStrategies } from "../contexts/StrategyContext";
-import { cn } from "../lib/utils";
+import { Modal, Seg, Field } from "./futures/ui";
+import { play } from "../lib/sound";
+
+const SYMBOLS = ["EURUSD", "XAUUSD", "GBPUSD", "USDJPY", "USDCAD", "GBPJPY", "EURJPY", "AUDUSD", "NZDUSD", "USDCHF", "US30", "NAS100"];
+const SIDES = [["BUY", "Buy"], ["SELL", "Sell"]] as const;
+const SESSIONS = [["London", "London"], ["NY", "NY"], ["Asian", "Asian"], ["Else", "Other"]] as const;
+const CONFIDENCE = [["High", "High"], ["Medium", "Medium"], ["Low", "Low"]] as const;
 
 interface TradeModalProps {
   isOpen: boolean;
@@ -88,7 +93,6 @@ export function TradeModal({ isOpen, onClose, onSubmit, trade }: TradeModalProps
     }
   }, [trade, isOpen, selectedAccountId, accounts]);
 
-  if (!isOpen) return null;
 
   const handleAddTag = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && tagInput.trim()) {
@@ -103,6 +107,14 @@ export function TradeModal({ isOpen, onClose, onSubmit, trade }: TradeModalProps
 
   const removeTag = (tagToRemove: string) => {
     setTags(tags.filter(t => t !== tagToRemove));
+  };
+
+  // The page saves; this only reports how it went
+  const submit = (data: any) => {
+    Promise.resolve()
+      .then(() => onSubmit(data))
+      .then(() => play('success'))
+      .catch(() => play('error'));
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -158,7 +170,7 @@ export function TradeModal({ isOpen, onClose, onSubmit, trade }: TradeModalProps
         tag: tags[0] || undefined,
         strategy: strategy || undefined,
       };
-      onSubmit(updatedTrade);
+      submit(updatedTrade);
     } else {
       const newTrade = {
         accountId: accountId || undefined,
@@ -179,285 +191,130 @@ export function TradeModal({ isOpen, onClose, onSubmit, trade }: TradeModalProps
         tag: tags[0] || "",
         strategy,
       };
-      onSubmit(newTrade);
+      submit(newTrade);
     }
     
     onClose();
   };
 
-  const inputClass = "w-full bg-gray-50 dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 rounded-2xl px-3.5 py-2.5 text-xs text-gray-900 dark:text-white placeholder:text-gray-400 font-semibold focus:outline-none focus:ring-1 focus:ring-black/10 dark:focus:ring-white/20 transition-all shadow-2xs";
-  const labelClass = "text-xs font-semibold text-gray-900 dark:text-white block mb-1";
+  const pnlValue = parseFloat(pnl);
+  const side = action === "SELL" ? "SELL" : "BUY";
+  const symbols = SYMBOLS.includes(symbol) || !symbol ? SYMBOLS : [symbol, ...SYMBOLS];
+  const strategyNames = strategies.map(s => s.name);
+  const activeAccounts = accounts.filter(acc => acc.status === 'ACTIVE');
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/40 dark:bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-[#16181f] w-full max-w-lg rounded-3xl border border-gray-200/90 dark:border-neutral-800 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 max-h-[90vh] flex flex-col">
-        {/* Header */}
-        <div className="flex justify-between items-center px-6 py-5 border-b border-gray-100 dark:border-neutral-800 shrink-0">
-          <div>
-            <h2 className="text-base font-bold text-gray-900 dark:text-white">{trade ? 'Edit Trade' : 'Log New Trade'}</h2>
-            <p className="text-xs text-gray-400">Record execution details, metrics, and strategy</p>
-          </div>
-          <button 
-            onClick={onClose}
-            className="p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-neutral-800 text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        
-        <form onSubmit={handleSubmit} className="p-6 flex flex-col gap-4 overflow-y-auto no-scrollbar flex-1">
-          {/* Account Selection */}
-          {accounts.length > 0 && (
-            <div>
-              <label className={labelClass}>Trading Account</label>
-              <select 
-                value={accountId}
-                onChange={(e) => setAccountId(e.target.value)}
-                className={inputClass}
-                required
-              >
-                {accounts.filter(acc => acc.status === 'ACTIVE').map(acc => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.firm} — {acc.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {/* Date */}
-          <div>
-            <label className={labelClass}>Date & Time</label>
-            <div className="w-full">
-              <DatePicker
-                selected={selectedDate}
-                onChange={(d) => setSelectedDate(d)}
-                showTimeSelect
-                timeFormat="h:mm aa"
-                timeIntervals={15}
-                timeCaption="Time"
-                dateFormat="MMMM d, yyyy h:mm aa"
-                className={inputClass}
-                wrapperClassName="w-full"
-              />
-            </div>
-          </div>
-
-          {/* Symbol & Action */}
-          <div className="grid grid-cols-2 gap-3.5">
-            <div>
-              <label className={labelClass}>Symbol</label>
-              <select 
-                value={symbol}
-                onChange={(e) => setSymbol(e.target.value)}
-                className={inputClass}
-              >
-                <option value="EURUSD">EURUSD</option>
-                <option value="XAUUSD">XAUUSD</option>
-                <option value="GBPUSD">GBPUSD</option>
-                <option value="USDJPY">USDJPY</option>
-                <option value="USDCAD">USDCAD</option>
-                <option value="GBPJPY">GBPJPY</option>
-                <option value="EURJPY">EURJPY</option>
-                <option value="AUDUSD">AUDUSD</option>
-                <option value="NZDUSD">NZDUSD</option>
-                <option value="USDCHF">USDCHF</option>
-                <option value="US30">US30</option>
-                <option value="NAS100">NAS100</option>
-              </select>
-            </div>
-            <div>
-              <label className={labelClass}>Order Direction</label>
-              <div className="flex bg-gray-100 dark:bg-neutral-800 p-1 rounded-2xl gap-1">
-                <button
-                  type="button"
-                  onClick={() => setAction("BUY")}
-                  className={cn(
-                    "flex-1 py-2 rounded-xl text-xs font-bold transition-all",
-                    action === "BUY" ? "bg-emerald-600 text-white shadow-xs" : "text-gray-500 hover:text-gray-900 dark:hover:text-white"
-                  )}
-                >
-                  BUY (LONG)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAction("SELL")}
-                  className={cn(
-                    "flex-1 py-2 rounded-xl text-xs font-bold transition-all",
-                    action === "SELL" ? "bg-rose-600 text-white shadow-xs" : "text-gray-500 hover:text-gray-900 dark:hover:text-white"
-                  )}
-                >
-                  SELL (SHORT)
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Entry & Exit */}
-          <div className="grid grid-cols-2 gap-3.5">
-            <div>
-              <label className={labelClass}>Entry Price</label>
-              <input 
-                type="number" 
-                step="0.00001"
-                value={entry}
-                onChange={(e) => setEntry(e.target.value)}
-                className={inputClass}
-                placeholder="e.g. 1.08500"
-              />
-            </div>
-            <div>
-              <label className={labelClass}>Exit Price</label>
-              <input 
-                type="number" 
-                step="0.00001"
-                value={exit}
-                onChange={(e) => setExit(e.target.value)}
-                className={inputClass}
-                placeholder="e.g. 1.09000"
-              />
-            </div>
-          </div>
-
-          {/* Size & P&L & Commission */}
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className={labelClass}>Size (Lots)</label>
-              <input 
-                type="number" 
-                step="0.01"
-                min="0.01"
-                value={size}
-                onChange={(e) => setSize(e.target.value)}
-                className={inputClass}
-                placeholder="1.00"
-                required
-              />
-            </div>
-            <div>
-              <label className={labelClass}>P&L ($)</label>
-              <input 
-                type="number" 
-                step="0.01"
-                value={pnl}
-                onChange={(e) => setPnl(e.target.value)}
-                className={inputClass}
-                placeholder="150.00"
-                required
-              />
-            </div>
-            <div>
-              <label className={labelClass}>Comms ($)</label>
-              <input 
-                type="number" 
-                step="0.01"
-                value={commission}
-                onChange={(e) => setCommission(e.target.value)}
-                className={inputClass}
-                placeholder="-5.00"
-              />
-            </div>
-          </div>
-
-          {/* Session, Confidence, Duration */}
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className={labelClass}>Session</label>
-              <select 
-                value={session}
-                onChange={(e) => setSession(e.target.value as any)}
-                className={inputClass}
-              >
-                <option value="London">London</option>
-                <option value="NY">NY</option>
-                <option value="Asian">Asian</option>
-                <option value="Else">Other</option>
-              </select>
-            </div>
-            <div>
-              <label className={labelClass}>Confidence</label>
-              <select 
-                value={confidence}
-                onChange={(e) => setConfidence(e.target.value as any)}
-                className={inputClass}
-              >
-                <option value="High">High</option>
-                <option value="Medium">Medium</option>
-                <option value="Low">Low</option>
-              </select>
-            </div>
-            <div>
-              <label className={labelClass}>Duration</label>
-              <input 
-                type="text" 
-                value={duration}
-                onChange={(e) => setDuration(e.target.value)}
-                className={inputClass}
-                placeholder="1h 30m"
-              />
-            </div>
-          </div>
-
-          {/* Strategy Selection */}
-          <div>
-            <label className={labelClass}>Strategy Playbook</label>
-            <select 
-              value={strategy}
-              onChange={(e) => setStrategy(e.target.value)}
-              className={inputClass}
-            >
-              <option value="">-- Select Strategy --</option>
-              {strategies.map(s => (
-                <option key={s.id} value={s.name}>{s.name}</option>
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      title={trade ? 'Edit trade' : 'Log a trade'}
+      sub={trade ? 'Change the details and save.' : 'Fill in what you took and how it ended.'}
+      footer={
+        <>
+          <button type="button" className="ink-btn-ghost" onClick={onClose}>Cancel</button>
+          <button type="submit" form="cfd-trade-form" className="ink-btn">{trade ? 'Save changes' : 'Log trade'}</button>
+        </>
+      }
+    >
+      <form id="cfd-trade-form" onSubmit={handleSubmit} className="space-y-4">
+        {accounts.length > 0 && (
+          <Field label="Account">
+            <select value={accountId} onChange={(e) => setAccountId(e.target.value)} className="ink-input" required>
+              {activeAccounts.map(acc => (
+                <option key={acc.id} value={acc.id}>{acc.firm} — {acc.name}</option>
               ))}
             </select>
-          </div>
+          </Field>
+        )}
 
-          <div>
-            <label className={labelClass}>Add Setup Tags (Press Enter)</label>
-            <input 
-              type="text" 
-              value={tagInput}
-              onChange={(e) => setTagInput(e.target.value)}
-              onKeyDown={handleAddTag}
-              className={inputClass}
-              placeholder="e.g. BREAKOUT, FVG, TREND"
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Field label="Symbol">
+            <select value={symbol} onChange={(e) => setSymbol(e.target.value)} className="ink-input">
+              {symbols.map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </Field>
+          <Field label="Date and time">
+            <input
+              type="datetime-local"
+              className="ink-input ink-tnum"
+              value={selectedDate ? format(selectedDate, "yyyy-MM-dd'T'HH:mm") : ''}
+              onChange={(e) => { const d = new Date(e.target.value); setSelectedDate(isNaN(d.getTime()) ? null : d); }}
             />
-          </div>
+          </Field>
+        </div>
 
-          {/* Tags Display */}
+        <div>
+          <span className="ink-label block mb-1.5">Direction</span>
+          <Seg value={side} onChange={(v) => setAction(v)} options={SIDES} className="w-full [&>button]:flex-1 [&>button]:h-8" />
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Entry price">
+            <input type="number" step="0.00001" value={entry} onChange={(e) => setEntry(e.target.value)} className="ink-input ink-tnum" placeholder="1.08500" />
+          </Field>
+          <Field label="Exit price">
+            <input type="number" step="0.00001" value={exit} onChange={(e) => setExit(e.target.value)} className="ink-input ink-tnum" placeholder="1.09000" />
+          </Field>
+        </div>
+
+        <div className="grid grid-cols-3 gap-3">
+          <Field label="Size (lots)">
+            <input type="number" step="0.01" min="0.01" value={size} onChange={(e) => setSize(e.target.value)} className="ink-input ink-tnum" placeholder="1.00" required />
+          </Field>
+          <Field label="P&L ($)">
+            <input
+              type="number" step="0.01" value={pnl} onChange={(e) => setPnl(e.target.value)}
+              className={`ink-input ink-tnum ${pnlValue > 0 ? 'ink-up' : pnlValue < 0 ? 'ink-down' : ''}`}
+              placeholder="150.00" required
+            />
+          </Field>
+          <Field label="Fees ($)">
+            <input type="number" step="0.01" value={commission} onChange={(e) => setCommission(e.target.value)} className="ink-input ink-tnum" placeholder="-5.00" />
+          </Field>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <span className="ink-label block mb-1.5">Session</span>
+            <Seg value={session} onChange={(v) => setSession(v)} options={SESSIONS} className="w-full [&>button]:flex-1 [&>button]:px-1" />
+          </div>
+          <div>
+            <span className="ink-label block mb-1.5">Confidence</span>
+            <Seg value={confidence} onChange={(v) => setConfidence(v)} options={CONFIDENCE} className="w-full [&>button]:flex-1 [&>button]:px-1" />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Field label="Strategy" hint="optional">
+            <select value={strategy} onChange={(e) => setStrategy(e.target.value)} className="ink-input">
+              <option value="">No strategy</option>
+              {strategy && !strategyNames.includes(strategy) && <option value={strategy}>{strategy}</option>}
+              {strategies.map(s => <option key={s.id} value={s.name}>{s.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Time in trade" hint="optional">
+            <input type="text" value={duration} onChange={(e) => setDuration(e.target.value)} className="ink-input" placeholder="1h 30m" />
+          </Field>
+        </div>
+
+        <div>
+          <Field label="Tags" hint="press Enter to add">
+            <input type="text" value={tagInput} onChange={(e) => setTagInput(e.target.value)} onKeyDown={handleAddTag} className="ink-input" placeholder="Breakout, FVG, trend" />
+          </Field>
           {tags.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-1.5 mt-2.5">
               {tags.map(t => (
-                <span 
-                  key={t} 
-                  className="flex items-center gap-1 px-2.5 py-1 bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400 rounded-xl text-xs font-semibold"
-                >
+                <span key={t} className="ink-chip">
                   {t}
-                  <button 
-                    type="button"
-                    onClick={() => removeTag(t)}
-                    className="hover:text-rose-600 transition-colors cursor-pointer"
-                  >
+                  <button type="button" onClick={() => removeTag(t)} className="ink-t3 cursor-pointer" aria-label={`Remove ${t}`}>
                     <X className="w-3 h-3" />
                   </button>
                 </span>
               ))}
             </div>
           )}
-
-          {/* Submit Button */}
-          <button 
-            type="submit"
-            className={cn(
-              "mt-2 w-full py-3.5 rounded-2xl font-bold text-xs text-white shadow-xs transition-all cursor-pointer",
-              action === 'BUY' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
-            )}
-          >
-            {trade ? 'Save Changes' : `Execute ${action} ${symbol}`}
-          </button>
-        </form>
-      </div>
-    </div>
+        </div>
+      </form>
+    </Modal>
   );
 }

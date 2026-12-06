@@ -1,144 +1,146 @@
-import React, { useState, useMemo } from "react";
-import { TopBar } from "../lib/TopBar";
-import { useTrades } from "../hooks/useTrades";
+import React, { useState, useMemo, useEffect, useRef } from "react";
+import { motion, AnimatePresence, MotionConfig } from "motion/react";
+import { Plus, UploadCloud, Trash2, Tag, X, Layers, Search, Check, KeyRound } from "lucide-react";
+import { format } from "date-fns";
+import "../styles/ink.css";
+import { ThemeToggle } from "../components/ThemeToggle";
+import { useTrades, type Trade } from "../hooks/useTrades";
 import { useAccountContext } from "../contexts/AccountContext";
 import { TradeModal } from "../components/TradeModal";
-import { Plus, ChevronDown, Calendar, Trash2, Tag, X, CheckSquare, Square, Layers, Sparkles } from "lucide-react";
-import { motion, AnimatePresence } from "motion/react";
-import { getTradeDate, parseDurationToMinutes, formatMinutesToDuration } from "../lib/timeUtils";
+import { ImportTradesModal } from "../components/ImportTradesModal";
+import { getTradeDate, normalizeImportedDateTime, parseDurationToMinutes, formatMinutesToDuration } from "../lib/timeUtils";
+import { analyzeTradeScreenshot, getAiApiKey, setAiApiKey, getGeminiApiKey, setGeminiApiKey } from "../lib/aiVision";
+import { play } from "../lib/sound";
+import { EASE, money, tone, grad, Rise, CountUp, Seg, Field, Modal, PageHeader } from "../components/futures/ui";
+
+type Range = "7D" | "30D" | "90D" | "ALL";
+type Side = "ALL" | "BUY" | "SELL";
+type Row = { t: Trade; d: Date; pnl: number };
+
+const RANGES = [["7D", "7D"], ["30D", "30D"], ["90D", "90D"], ["ALL", "All"]] as const;
+const SIDES = [["ALL", "All"], ["BUY", "Buy"], ["SELL", "Sell"]] as const;
+const COLS = "grid-cols-[18px_60px_1.3fr_1.4fr_80px_1.6fr_150px]";
+
+const tagsOf = (t: Trade): string[] => (Array.isArray(t.tags) ? t.tags : t.tag ? [t.tag] : []);
+const isBuy = (t: Trade) => t.action?.toUpperCase() === "BUY";
+const timeOf = (d: Date) => (d.getHours() || d.getMinutes() || d.getSeconds() ? format(d, "HH:mm") : "—");
 
 export function Trades() {
   const { trades: allTrades, loading, addTrade, deleteTrades, updateTrades } = useTrades();
-  const { selectedAccountId, accounts } = useAccountContext();
+  const { selectedAccountId, selectedAccount, accounts, setSelectedAccountId } = useAccountContext();
+
   const [isTradeModalOpen, setIsTradeModalOpen] = useState(false);
   const [editingTrade, setEditingTrade] = useState<any>(null);
+
+  // Selection and the actions that run on it
   const [selectedTradeIds, setSelectedTradeIds] = useState<string[]>([]);
   const [isTagging, setIsTagging] = useState(false);
   const [newTag, setNewTag] = useState("");
   const [isCommissioning, setIsCommissioning] = useState(false);
   const [bulkCommission, setBulkCommission] = useState("");
-  
-  const [filterSymbol, setFilterSymbol] = useState("ALL");
-  const [filterAction, setFilterAction] = useState("ALL");
-  const [filterTradeType, setFilterTradeType] = useState("ALL");
-  const [filterStrategy, setFilterStrategy] = useState("ALL");
-  const [filterRange, setFilterRange] = useState("ALL");
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [bulkError, setBulkError] = useState(false);
 
-  // Listen to global 'N' key shortcut
-  React.useEffect(() => {
-    const handleOpenModal = () => {
-      setEditingTrade(null);
-      setIsTradeModalOpen(true);
-    };
-    window.addEventListener('openNewTradeModal', handleOpenModal);
-    return () => window.removeEventListener('openNewTradeModal', handleOpenModal);
+  // Filters
+  const [q, setQ] = useState("");
+  const [filterSymbol, setFilterSymbol] = useState("ALL");
+  const [filterAction, setFilterAction] = useState<Side>("ALL");
+  const [filterStrategy, setFilterStrategy] = useState("ALL");
+  const [filterRange, setFilterRange] = useState<Range>("ALL");
+  const [shownDays, setShownDays] = useState(10);
+
+  // Screenshot import
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isExtracting, setIsExtracting] = useState(false);
+  const [extractionError, setExtractionError] = useState<string | null>(null);
+  const [extractedData, setExtractedData] = useState<{ trades: any[] } | null>(null);
+  const [isAiConfigOpen, setIsAiConfigOpen] = useState(false);
+  const [tempAiKey, setTempAiKey] = useState(getAiApiKey());
+  const [tempGeminiKey, setTempGeminiKey] = useState(getGeminiApiKey());
+
+  // The global "N" shortcut asks for a new trade
+  useEffect(() => {
+    const handleOpenModal = () => { setEditingTrade(null); setIsTradeModalOpen(true); };
+    window.addEventListener("openNewTradeModal", handleOpenModal);
+    return () => window.removeEventListener("openNewTradeModal", handleOpenModal);
   }, []);
 
-  const uniqueSymbols = useMemo(() => {
-    const symbols = new Set<string>();
-    allTrades.forEach(t => symbols.add(t.symbol));
-    return Array.from(symbols).sort();
-  }, [allTrades]);
+  /* ───────── data ───────── */
 
-  const uniqueTags = useMemo(() => {
-    const tags = new Set<string>();
-    allTrades.forEach(t => {
-      if (t.tags && Array.isArray(t.tags)) {
-        t.tags.forEach(tag => tags.add(tag));
-      } else if (t.tag) {
-        tags.add(t.tag);
-      }
-    });
-    return Array.from(tags).sort();
-  }, [allTrades]);
-
-  const uniqueStrategies = useMemo(() => {
-    const strategies = new Set<string>();
-    allTrades.forEach(t => {
-      if (t.strategy) strategies.add(t.strategy);
-    });
-    return Array.from(strategies).sort();
-  }, [allTrades]);
-
-
-  const trades = useMemo(() => {
-    let filtered = allTrades;
-    if (selectedAccountId) {
-      filtered = filtered.filter(t => t.accountId === selectedAccountId);
-    }
-    if (filterSymbol !== "ALL") {
-      filtered = filtered.filter(t => t.symbol === filterSymbol);
-    }
-    if (filterAction !== "ALL") {
-      filtered = filtered.filter(t => t.action === filterAction);
-    }
-    if (filterTradeType !== "ALL") {
-      filtered = filtered.filter(t => {
-        if (t.tags && Array.isArray(t.tags)) {
-          return t.tags.includes(filterTradeType);
-        }
-        return (t.tag || "BREAKOUT") === filterTradeType;
-      });
-    }
-    if (filterStrategy !== "ALL") {
-      filtered = filtered.filter(t => t.strategy === filterStrategy);
-    }
-    
-    // Apply Date Range Filter
+  // Everything in the chosen account and period, newest first
+  const scoped = useMemo<Row[]>(() => {
+    let rows = allTrades.map(t => ({ t, d: getTradeDate(t.date), pnl: Number(t.pnl) || 0 }));
+    if (selectedAccountId) rows = rows.filter(r => r.t.accountId === selectedAccountId);
     if (filterRange !== "ALL") {
-      const now = new Date();
-      const rangeDays = filterRange === "7D" ? 7 : filterRange === "30D" ? 30 : 90;
-      const cutoffDate = new Date(now.getTime() - rangeDays * 24 * 60 * 60 * 1000);
-      
-      filtered = filtered.filter(t => {
-        const tradeDate = getTradeDate(t.date);
-        return tradeDate >= cutoffDate;
-      });
+      const days = filterRange === "7D" ? 7 : filterRange === "30D" ? 30 : 90;
+      const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+      rows = rows.filter(r => r.d >= cutoff);
     }
+    return rows.sort((a, b) => b.d.getTime() - a.d.getTime());
+  }, [allTrades, selectedAccountId, filterRange]);
 
-    // Sort by actual trade date (newest first)
-    return [...filtered].sort((a, b) => getTradeDate(b.date).getTime() - getTradeDate(a.date).getTime());
-  }, [allTrades, selectedAccountId, filterSymbol, filterAction, filterTradeType, filterStrategy, filterRange]);
+  const uniqueSymbols = useMemo(() => Array.from(new Set(scoped.map(r => r.t.symbol))).sort(), [scoped]);
+  const uniqueStrategies = useMemo(() => Array.from(new Set(scoped.map(r => r.t.strategy).filter(Boolean) as string[])).sort(), [scoped]);
+  useEffect(() => { if (filterSymbol !== "ALL" && !uniqueSymbols.includes(filterSymbol)) setFilterSymbol("ALL"); }, [uniqueSymbols, filterSymbol]);
+  useEffect(() => { if (filterStrategy !== "ALL" && !uniqueStrategies.includes(filterStrategy)) setFilterStrategy("ALL"); }, [uniqueStrategies, filterStrategy]);
+
+  const list = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return scoped.filter(({ t }) =>
+      (filterSymbol === "ALL" || t.symbol === filterSymbol)
+      && (filterAction === "ALL" || t.action?.toUpperCase() === filterAction)
+      && (filterStrategy === "ALL" || t.strategy === filterStrategy)
+      && (!s || [t.symbol, t.strategy, t.session, t.notes, ...tagsOf(t)].some(x => x && String(x).toLowerCase().includes(s))));
+  }, [scoped, q, filterSymbol, filterAction, filterStrategy]);
+
+  // Drop picks that are no longer on screen
+  useEffect(() => {
+    setSelectedTradeIds(prev => { const ok = new Set(list.map(r => r.t.id)); const n = prev.filter(i => ok.has(i)); return n.length === prev.length ? prev : n; });
+  }, [list]);
 
   const stats = useMemo(() => {
-    const total = trades.length;
-    const wins = trades.filter(t => t.isPositive).length;
-    const losses = total - wins;
-    const winRate = total > 0 ? (wins / total) * 100 : 0;
-    const totalPnl = trades.reduce((sum, t) => sum + t.pnl, 0);
-    
-    // Calculate REAL average duration
-    const tradesWithDuration = trades.filter(t => t.duration && t.duration !== "—");
-    let avgDuration = "—";
-    
-    if (tradesWithDuration.length > 0) {
-      const totalMinutes = tradesWithDuration.reduce((sum, t) => sum + parseDurationToMinutes(t.duration || ""), 0);
-      avgDuration = formatMinutesToDuration(totalMinutes / tradesWithDuration.length);
-    }
-    
-    return { total, wins, losses, winRate, totalPnl, avgDuration, totalTrades: total };
-  }, [trades]);
+    const total = list.length;
+    const won = list.filter(r => r.pnl > 0);
+    const lost = list.filter(r => r.pnl < 0);
+    const grossWin = won.reduce((s, r) => s + r.pnl, 0);
+    const grossLoss = Math.abs(lost.reduce((s, r) => s + r.pnl, 0));
+    const totalPnl = list.reduce((s, r) => s + r.pnl, 0);
+    const timed = list.filter(r => r.t.duration && r.t.duration !== "—");
+    const avgDuration = timed.length > 0
+      ? formatMinutesToDuration(timed.reduce((s, r) => s + parseDurationToMinutes(r.t.duration || ""), 0) / timed.length)
+      : "—";
+    return {
+      total, wins: won.length, losses: lost.length, totalPnl, avgDuration, timed: timed.length,
+      winRate: total > 0 ? (won.length / total) * 100 : 0,
+      profitFactor: grossLoss > 0 ? (grossWin / grossLoss).toFixed(2) : won.length ? "∞" : "—",
+      avgWin: won.length ? grossWin / won.length : 0,
+      avgLoss: lost.length ? grossLoss / lost.length : 0,
+    };
+  }, [list]);
 
-  const formatCurrency = (val: number) => { 
-    const absVal = Math.abs(val).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    return val >= 0 ? `+$${absVal}` : `-$${absVal}`;
-  };
+  const maxAbs = useMemo(() => Math.max(1, ...list.map(r => Math.abs(r.pnl))), [list]);
+  const groups = useMemo(() => {
+    const m = new Map<string, Row[]>();
+    list.forEach(r => { const k = format(r.d, "yyyy-MM-dd"); if (!m.has(k)) m.set(k, []); m.get(k)!.push(r); });
+    return Array.from(m.entries());
+  }, [list]);
+
+  /* ───────── log and edit ───────── */
 
   const handleTradeSubmit = async (tradeData: any) => {
     if (editingTrade) {
       // Update existing trade — only send safe, updatable fields
       const { id } = tradeData;
       const cleanUpdates: Record<string, any> = {};
-      const allowedFields = ['accountId','symbol','action','size','entry','exit','pnl','result','isPositive','session','confidence','duration','tags','tag','strategy'];
+      const allowedFields = ['accountId', 'symbol', 'action', 'size', 'entry', 'exit', 'pnl', 'result', 'isPositive', 'session', 'confidence', 'duration', 'tags', 'tag', 'strategy'];
       for (const key of allowedFields) {
-        if (tradeData[key] !== undefined) {
-          cleanUpdates[key] = tradeData[key];
-        }
+        if (tradeData[key] !== undefined) cleanUpdates[key] = tradeData[key];
       }
       await updateTrades([id], cleanUpdates);
       setEditingTrade(null);
     } else {
-      // Add new trade
       await addTrade({
         accountId: tradeData.accountId,
         date: tradeData.date,
@@ -154,685 +156,528 @@ export function Trades() {
         tag: tradeData.tag || "",
         tags: tradeData.tags || [],
         session: tradeData.session || "Else",
-        confidence: tradeData.confidence || "High"
+        confidence: tradeData.confidence || "High",
+        strategy: tradeData.strategy || "",
       });
     }
   };
 
-  const handleOpenNewTrade = () => {
-    setEditingTrade(null);
-    setIsTradeModalOpen(true);
+  const handleOpenNewTrade = () => { setEditingTrade(null); setIsTradeModalOpen(true); };
+  const handleOpenEditTrade = (trade: Trade) => { setEditingTrade(trade); setIsTradeModalOpen(true); };
+
+  /* ───────── selection ───────── */
+
+  const resetBar = () => { setConfirming(false); setBulkError(false); setIsTagging(false); setIsCommissioning(false); };
+  const clearSelection = () => { setSelectedTradeIds([]); resetBar(); setNewTag(""); setBulkCommission(""); };
+  const pick = (ids: string[]) => {
+    setConfirming(false); setBulkError(false);
+    setSelectedTradeIds(prev => {
+      const n = new Set(prev);
+      const add = !ids.every(i => n.has(i));
+      ids.forEach(i => (add ? n.add(i) : n.delete(i)));
+      return Array.from(n);
+    });
+  };
+  const picked = useMemo(() => new Set(selectedTradeIds), [selectedTradeIds]);
+
+  // Runs one action on the selection and reports how it went
+  const run = async (work: () => Promise<void>, quiet = false) => {
+    setBusy(true); setBulkError(false);
+    try { await work(); if (!quiet) play('success'); clearSelection(); }
+    catch { setBulkError(true); play('error'); }
+    finally { setBusy(false); }
   };
 
-  const handleOpenEditTrade = (trade: any) => {
-    setEditingTrade(trade);
-    setIsTradeModalOpen(true);
-  };
+  const handleBulkDelete = () => run(async () => { await deleteTrades(selectedTradeIds); }, true);
 
-  const toggleSelectAll = () => {
-    if (selectedTradeIds.length === (trades || []).length && (trades || []).length > 0) {
-      setSelectedTradeIds([]);
-    } else {
-      setSelectedTradeIds((trades || []).map(t => t.id));
-    }
-  };
-
-  const toggleSelectTrade = (id: string, e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
-    if (selectedTradeIds.includes(id)) {
-      setSelectedTradeIds(selectedTradeIds.filter(i => i !== id));
-    } else {
-      setSelectedTradeIds([...selectedTradeIds, id]);
-    }
-  };
-
-  const handleBulkDelete = async () => {
-    // Using a simpler confirmation or just performing the action for now to avoid iframe issues
-    await deleteTrades(selectedTradeIds);
-    setSelectedTradeIds([]);
-  };
-
-  const handleBulkClub = async () => {
+  const handleBulkClub = () => {
     if (selectedTradeIds.length < 2) return;
-
     const selectedTrades = allTrades.filter(t => selectedTradeIds.includes(t.id));
     if (selectedTrades.length === 0) return;
 
-    // Sort to find the oldest trade to use as base (preserve ID, date)
-    const sortedTrades = [...selectedTrades].sort((a, b) => getTradeDate(a.date).getTime() - getTradeDate(b.date).getTime());
-    const baseTrade = sortedTrades[0];
-    const tradeIdsToDelete = sortedTrades.slice(1).map(t => t.id);
+    return run(async () => {
+      // The oldest trade is kept (its id and date); the rest fold into it
+      const sortedTrades = [...selectedTrades].sort((a, b) => getTradeDate(a.date).getTime() - getTradeDate(b.date).getTime());
+      const baseTrade = sortedTrades[0];
+      const tradeIdsToDelete = sortedTrades.slice(1).map(t => t.id);
 
-    let totalPnl = 0;
-    let totalSize = 0;
-    let weightedEntrySum = 0;
-    let weightedExitSum = 0;
+      let totalPnl = 0;
+      let totalSize = 0;
+      let weightedEntrySum = 0;
+      let weightedExitSum = 0;
 
-    selectedTrades.forEach(t => {
-      totalPnl += t.pnl || 0;
-      
-      const sizeVal = parseFloat((t.size || "0").replace(/[^\d.]/g, '')) || 0;
-      totalSize += sizeVal;
-      
-      weightedEntrySum += (parseFloat(t.entry || "0") || 0) * sizeVal;
-      weightedExitSum += (parseFloat(t.exit || "0") || 0) * sizeVal;
+      selectedTrades.forEach(t => {
+        totalPnl += t.pnl || 0;
+        const sizeVal = parseFloat((t.size || "0").replace(/[^\d.]/g, '')) || 0;
+        totalSize += sizeVal;
+        weightedEntrySum += (parseFloat(t.entry || "0") || 0) * sizeVal;
+        weightedExitSum += (parseFloat(t.exit || "0") || 0) * sizeVal;
+      });
+
+      const avgEntry = totalSize > 0 ? (weightedEntrySum / totalSize).toFixed(5) : "";
+      const avgExit = totalSize > 0 ? (weightedExitSum / totalSize).toFixed(5) : "";
+
+      await updateTrades([baseTrade.id], {
+        pnl: parseFloat(totalPnl.toFixed(2)),
+        size: `${totalSize.toFixed(2)} Lot`,
+        entry: avgEntry,
+        exit: avgExit,
+        isPositive: totalPnl >= 0,
+        result: totalPnl >= 0 ? 'WIN' : 'LOSS',
+      });
+      if (tradeIdsToDelete.length > 0) await deleteTrades(tradeIdsToDelete);
     });
-
-    const avgEntry = totalSize > 0 ? (weightedEntrySum / totalSize).toFixed(5) : "";
-    const avgExit = totalSize > 0 ? (weightedExitSum / totalSize).toFixed(5) : "";
-
-    const cleanUpdates: Record<string, any> = {
-      pnl: parseFloat(totalPnl.toFixed(2)),
-      size: `${totalSize.toFixed(2)} Lot`,
-      entry: avgEntry,
-      exit: avgExit,
-      isPositive: totalPnl >= 0,
-      result: totalPnl >= 0 ? 'WIN' : 'LOSS'
-    };
-
-    // Update the base trade and delete the rest
-    await updateTrades([baseTrade.id], cleanUpdates);
-    
-    if (tradeIdsToDelete.length > 0) {
-      await deleteTrades(tradeIdsToDelete);
-    }
-    
-    setSelectedTradeIds([]);
   };
 
-  const handleBulkTag = async () => {
-    if (newTag.trim()) {
-      const tagToAdd = newTag.trim().toUpperCase();
-      
-      // For each selected trade, add the tag to its tags array
+  const handleBulkTag = () => {
+    if (!newTag.trim()) return;
+    const tagToAdd = newTag.trim().toUpperCase();
+    return run(async () => {
       for (const id of selectedTradeIds) {
         const trade = allTrades.find(t => t.id === id);
-        if (trade) {
-          const currentTags = trade.tags || (trade.tag ? [trade.tag] : []);
-          if (!currentTags.includes(tagToAdd)) {
-            const updatedTags = [...currentTags, tagToAdd];
-            await updateTrades([id], { 
-              tags: updatedTags,
-              tag: updatedTags[0] // Keep legacy tag field updated
-            });
-          }
+        if (!trade) continue;
+        const currentTags = tagsOf(trade);
+        if (!currentTags.includes(tagToAdd)) {
+          const updatedTags = [...currentTags, tagToAdd];
+          await updateTrades([id], { tags: updatedTags, tag: updatedTags[0] });
         }
       }
-      
-      setSelectedTradeIds([]);
-      setIsTagging(false);
-      setNewTag("");
+    });
+  };
+
+  const handleBulkCommission = () => {
+    if (!bulkCommission.trim()) return;
+    const commValue = parseFloat(bulkCommission) || 0;
+    return run(async () => {
+      for (const id of selectedTradeIds) {
+        const trade = allTrades.find(t => t.id === id);
+        if (!trade) continue;
+        // A fee is a cost, so its absolute value comes off the P&L
+        const newPnl = (Number(trade.pnl) || 0) - Math.abs(commValue);
+        const isPositive = newPnl >= 0;
+        await updateTrades([id], {
+          pnl: parseFloat(newPnl.toFixed(2)),
+          result: `${isPositive ? '+' : '-'}$${Math.abs(newPnl).toFixed(2)}`,
+          isPositive,
+        });
+      }
+    });
+  };
+
+  /* ───────── import from a screenshot ───────── */
+
+  const handleImportClick = () => { setExtractionError(null); fileInputRef.current?.click(); };
+
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (!selectedAccountId) {
+      setExtractionError("Add a trading account first, so the trades have somewhere to go.");
+      play('error');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
+    setIsExtracting(true);
+    setExtractionError(null);
+
+    try {
+      const result = await analyzeTradeScreenshot(file);
+
+      if (result.error === "MISSING_API_KEY") {
+        setIsAiConfigOpen(true);
+        setExtractionError("Reading a screenshot needs a Groq or Gemini key. Add one to continue.");
+        return;
+      }
+
+      if (result.trades && result.trades.length > 0) {
+        setExtractedData({ trades: result.trades });
+        setIsImportModalOpen(true);
+        setExtractionError(null);
+      } else {
+        setExtractionError(result.error || "No trades found in that image. Check your key or try another screenshot.");
+        play('error');
+      }
+    } catch (error: any) {
+      setExtractionError(error.message || "That screenshot could not be read.");
+      play('error');
+    } finally {
+      setIsExtracting(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
-  const handleBulkCommission = async () => {
-    if (bulkCommission.trim()) {
-      const commValue = parseFloat(bulkCommission) || 0;
-      
-      for (const id of selectedTradeIds) {
-        const trade = allTrades.find(t => t.id === id);
-        if (trade) {
-          const currentPnl = Number(trade.pnl) || 0;
-          // Commission is an expense, so we subtract its absolute value from the P&L
-          const newPnl = currentPnl - Math.abs(commValue);
-          const isPositive = newPnl >= 0;
-          
-          await updateTrades([id], { 
-            pnl: parseFloat(newPnl.toFixed(2)),
-            result: `${isPositive ? '+' : '-'}$${Math.abs(newPnl).toFixed(2)}`,
-            isPositive: isPositive
-          });
+  const handleSaveImportedTrades = async (extractedTrades: any[]) => {
+    try {
+      for (const t of extractedTrades) {
+        const grossPnl = parseFloat(t.profit) || 0;
+        let comm = parseFloat(t.commission) || 0;
+
+        // No fee on the row: use the account's rate per lot
+        if (comm === 0) {
+          const sym = String(t.symbol || '').toUpperCase();
+          const isMetal = sym.includes('XAU') || sym.includes('XAG') || sym.includes('GOLD') || sym.includes('SILVER');
+          const rate = isMetal ? (selectedAccount?.commissionMetals ?? 5) : (selectedAccount?.commissionForex ?? 5);
+          comm = (parseFloat(t.volume) || 0) * rate;
         }
+
+        const pnl = grossPnl - Math.abs(comm);
+        const isoDate = normalizeImportedDateTime(t.date_time);
+        const now = new Date();
+        now.setFullYear(2026);
+        const dateStr = isoDate || now.toISOString();
+        const reason = t.close_reason && t.close_reason !== 'Unknown' ? t.close_reason : "";
+
+        await addTrade({
+          accountId: selectedAccountId || '',
+          date: dateStr,
+          symbol: t.symbol,
+          action: t.type,
+          size: `${t.volume} Lot`,
+          entry: t.entry_price?.toString() || "",
+          exit: t.exit_price?.toString() || "",
+          result: pnl >= 0 ? `+$${pnl.toFixed(2)}` : `-$${Math.abs(pnl).toFixed(2)}`,
+          isPositive: pnl >= 0,
+          pnl,
+          session: "Else",
+          confidence: t.confidence || "Medium",
+          duration: "",
+          tag: reason,
+          tags: reason ? [reason] : [],
+          strategy: t.strategy || "",
+        });
       }
-      
-      setSelectedTradeIds([]);
-      setIsCommissioning(false);
-      setBulkCommission("");
+      if (extractedTrades.length > 0) play('success');
+    } catch (error: any) {
+      setExtractionError(error?.message ? `Some trades were not saved. ${error.message}` : "Some trades were not saved. Try the import again.");
+      play('error');
     }
   };
+
+  const handleSaveAiKeys = () => {
+    setAiApiKey(tempAiKey);
+    setGeminiApiKey(tempGeminiKey);
+    setIsAiConfigOpen(false);
+    setExtractionError(null);
+    play('success');
+  };
+
+  /* ───────── view ───────── */
+
+  const net = stats.totalPnl;
+  const summary: { label: string; value: React.ReactNode; sub?: string; cls?: string }[] = [
+    { label: 'Net P&L', value: <CountUp value={net} format={v => money(v)} />, sub: `${stats.total} trade${stats.total === 1 ? '' : 's'}`, cls: tone(net) },
+    { label: 'Win rate', value: `${stats.winRate.toFixed(1)}%`, sub: `${stats.wins} won · ${stats.losses} lost` },
+    { label: 'Profit factor', value: stats.profitFactor, sub: 'won ÷ lost' },
+    { label: 'Avg win / loss', value: <><span className="ink-up">{money(stats.avgWin, 0)}</span><span className="ink-t4"> / </span><span className="ink-down">{stats.avgLoss ? money(-stats.avgLoss, 0) : '$0'}</span></>, sub: stats.avgLoss > 0 ? `${(stats.avgWin / stats.avgLoss).toFixed(2)}× payoff` : undefined },
+    { label: 'Avg time in trade', value: stats.avgDuration, sub: stats.timed ? `from ${stats.timed} timed trade${stats.timed === 1 ? '' : 's'}` : 'no durations logged' },
+  ];
+  const filtersOn = !!q || filterSymbol !== "ALL" || filterAction !== "ALL" || filterStrategy !== "ALL";
+  const clearFilters = () => { setQ(""); setFilterSymbol("ALL"); setFilterAction("ALL"); setFilterStrategy("ALL"); };
+  const allIds = list.map(r => r.t.id);
+  const count = selectedTradeIds.length;
+  const plural = count === 1 ? '' : 's';
 
   return (
-    <div className="flex flex-col min-h-full pb-10">
-      <TopBar 
-        title="Trades" 
-        subtitle="Market Execution History" 
-        showSearch={true}
-        actionButton={
-          <button 
-            onClick={handleOpenNewTrade}
-            className="flex items-center gap-1.5 sm:gap-2 bg-[#111827] dark:bg-white text-white dark:text-gray-900 px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-2xl font-semibold text-xs transition-all shadow-xs hover:bg-black dark:hover:bg-gray-100 group"
-          >
-            <Plus className="w-4 h-4 group-hover:scale-110 transition-transform" />
-            <span className="hidden sm:inline">Log Trade</span>
+    <MotionConfig reducedMotion="user">
+      <div className="ink flex flex-col min-h-full -mb-16 pb-16">
+        <PageHeader title="CFD trades" sub={selectedAccount ? `${selectedAccount.firm} — ${selectedAccount.name}` : undefined}>
+          <button className="ink-btn-ghost" onClick={handleImportClick} disabled={isExtracting} title="Import trades from a screenshot of your broker history">
+            <UploadCloud className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{isExtracting ? 'Reading…' : 'Import'}</span>
           </button>
-        }
-      />
-      
-      <TradeModal 
-        isOpen={isTradeModalOpen} 
-        onClose={() => {
-          setIsTradeModalOpen(false);
-          setEditingTrade(null);
-        }} 
-        onSubmit={handleTradeSubmit}
-        trade={editingTrade}
-      />
+          <button className="ink-btn" onClick={handleOpenNewTrade}>
+            <Plus className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Log trade</span>
+          </button>
+          <div className="hidden md:block"><ThemeToggle /></div>
+        </PageHeader>
 
-      {/* Bulk Actions Bar */}
-      <AnimatePresence>
-        {selectedTradeIds.length > 0 && (
-          <motion.div 
-            initial={{ y: 100, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 100, opacity: 0 }}
-            className="fixed bottom-12 left-1/2 -translate-x-1/2 z-[110] flex items-center gap-4 bg-white/95 dark:bg-[#16181f]/95 border border-gray-200/90 dark:border-neutral-700 px-6 py-3.5 rounded-2xl shadow-xl backdrop-blur-xl"
-          >
-            <div className="flex items-center gap-3 pr-4 border-r border-gray-200 dark:border-neutral-700">
-              <span className="text-blue-600 font-bold text-sm tabular-nums">{selectedTradeIds.length}</span>
-              <span className="text-gray-500 text-xs font-semibold uppercase tracking-wider">Selected</span>
-            </div>
+        <input type="file" accept="image/png, image/jpeg, image/jpg" className="hidden" ref={fileInputRef} onChange={handleFileChange} />
 
-            <div className="flex items-center gap-2">
-              {isTagging ? (
-                <div className="flex items-center gap-2">
-                  <input 
-                    type="text" 
-                    value={newTag}
-                    onChange={(e) => setNewTag(e.target.value)}
-                    placeholder="NEW TAG..."
-                    className="bg-gray-50 dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 rounded-xl px-3 py-1.5 text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 w-32"
-                    autoFocus
-                  />
-                  <button 
-                    onClick={handleBulkTag}
-                    className="p-2 bg-[#111827] dark:bg-white text-white dark:text-gray-900 rounded-xl hover:bg-black transition-colors"
-                  >
-                    <Tag className="w-4 h-4" />
-                  </button>
-                  <button 
-                    onClick={() => setIsTagging(false)}
-                    className="p-2 hover:bg-gray-100 dark:hover:bg-neutral-800 rounded-xl text-gray-400 transition-colors"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              ) : (
-                <button 
-                  onClick={() => setIsTagging(true)}
-                  className="flex items-center gap-2 p-2 sm:px-3.5 sm:py-2 hover:bg-gray-100 dark:hover:bg-neutral-800 rounded-xl text-gray-700 dark:text-gray-300 transition-colors text-xs font-semibold"
-                >
-                  <Tag className="w-4 h-4 text-blue-500" />
-                  <span className="hidden sm:inline">Tag</span>
-                </button>
+        <main className="ink-page space-y-5">
+          <Rise className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <h2 className="text-[30px] sm:text-[40px] leading-none"><span className="ink-grad">Every trade,</span><br /><span className="ink-t3">day by day.</span></h2>
+            <div className="flex items-center gap-2 flex-wrap">
+              {accounts.length > 1 && (
+                <select className="ink-input !w-auto !py-1.5 !text-[12px] max-w-[200px]" value={selectedAccountId || ''} onChange={e => setSelectedAccountId(e.target.value)} aria-label="Account">
+                  {accounts.map(a => <option key={a.id} value={a.id}>{a.firm} — {a.name}</option>)}
+                </select>
               )}
-
-              {isCommissioning ? (
-                <div className="flex items-center gap-2 ml-2 border-l border-gray-200 dark:border-neutral-700 pl-2">
-                  <input 
-                    type="number" 
-                    step="0.01"
-                    value={bulkCommission}
-                    onChange={(e) => setBulkCommission(e.target.value)}
-                    placeholder="COMM (-$)..."
-                    className="bg-gray-50 dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 rounded-xl px-3 py-1.5 text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 w-28 tabular-nums"
-                    autoFocus
-                  />
-                  <button 
-                    onClick={handleBulkCommission}
-                    className="p-2 bg-[#111827] dark:bg-white text-white dark:text-gray-900 rounded-xl hover:bg-black transition-colors text-[10px] font-bold"
-                  >
-                    Set
-                  </button>
-                  <button 
-                    onClick={() => setIsCommissioning(false)}
-                    className="p-2 hover:bg-gray-100 dark:hover:bg-neutral-800 rounded-xl text-gray-400 transition-colors"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              ) : (
-                <button 
-                  onClick={() => setIsCommissioning(true)}
-                  className="flex items-center gap-2 p-2 sm:px-3.5 sm:py-2 hover:bg-gray-100 dark:hover:bg-neutral-800 rounded-xl text-gray-700 dark:text-gray-300 transition-colors text-xs font-semibold"
-                >
-                  <span className="text-blue-500 font-bold">$</span>
-                  <span className="hidden sm:inline">Commission</span>
-                </button>
-              )}
-
-              {selectedTradeIds.length > 1 && (
-                <button 
-                  onClick={handleBulkClub}
-                  className="flex items-center gap-2 p-2 sm:px-3.5 sm:py-2 hover:bg-amber-50 dark:hover:bg-amber-950/40 rounded-xl text-amber-600 dark:text-amber-400 transition-colors text-xs font-semibold"
-                >
-                  <Layers className="w-4 h-4" />
-                  <span className="hidden sm:inline">Club</span>
-                </button>
-              )}
-
-              <button 
-                onClick={handleBulkDelete}
-                className="flex items-center gap-2 p-2 sm:px-3.5 sm:py-2 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl text-rose-600 dark:text-rose-400 transition-colors text-xs font-semibold"
-              >
-                <Trash2 className="w-4 h-4" />
-                <span className="hidden sm:inline">Delete</span>
-              </button>
-
-              <button 
-                onClick={() => setSelectedTradeIds([])}
-                className="p-2 hover:bg-gray-100 dark:hover:bg-neutral-800 rounded-xl text-gray-400 transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <Seg value={filterAction} onChange={v => setFilterAction(v)} options={SIDES} />
+              <Seg value={filterRange} onChange={v => setFilterRange(v)} options={RANGES} />
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-      
-      <div className="p-3.5 sm:p-6 md:p-8 space-y-5 sm:space-y-7 max-w-[1600px] w-full mx-auto">
-        
-        {/* Main Trades Table Card */}
-        <div className="bg-white dark:bg-[#16181f] rounded-3xl p-4 sm:p-6 md:p-7 border border-gray-200/80 dark:border-neutral-800/80 shadow-2xs flex flex-col gap-5 sm:gap-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
-                Executed Trades Log
-              </h2>
-              <p className="text-xs font-normal text-gray-400 mt-0.5">
-                Filter and inspect closed & open trades
-              </p>
-            </div>
+          </Rise>
 
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:flex-wrap">
-              {/* Symbol Filter */}
-              <div className="relative shrink-0">
-                <select
-                  value={filterSymbol}
-                  onChange={(e) => setFilterSymbol(e.target.value)}
-                  className="appearance-none btn-secondary pl-3 pr-8 py-2 text-xs cursor-pointer focus:outline-none"
-                >
-                  <option value="ALL">All Pairs</option>
-                  {uniqueSymbols.map(sym => (
-                    <option key={sym} value={sym}>{sym}</option>
-                  ))}
-                </select>
-                <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400 pointer-events-none" />
-              </div>
-
-              {/* Action Filter */}
-              <div className="relative shrink-0">
-                <select
-                  value={filterAction}
-                  onChange={(e) => setFilterAction(e.target.value)}
-                  className="appearance-none btn-secondary pl-3 pr-8 py-2 text-xs cursor-pointer focus:outline-none"
-                >
-                  <option value="ALL">Any Action</option>
-                  <option value="BUY">Buy</option>
-                  <option value="SELL">Sell</option>
-                </select>
-                <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400 pointer-events-none" />
-              </div>
-
-              {/* Strategy Filter */}
-              <div className="relative shrink-0">
-                <select
-                  value={filterStrategy}
-                  onChange={(e) => setFilterStrategy(e.target.value)}
-                  className="appearance-none btn-secondary pl-3 pr-8 py-2 text-xs cursor-pointer focus:outline-none"
-                >
-                  <option value="ALL">All Strategies</option>
-                  {uniqueStrategies.map(strategy => (
-                    <option key={strategy} value={strategy}>{strategy}</option>
-                  ))}
-                </select>
-                <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400 pointer-events-none" />
-              </div>
-
-              {/* Date Range Filter */}
-              <div className="relative shrink-0">
-                <select
-                  value={filterRange}
-                  onChange={(e) => setFilterRange(e.target.value)}
-                  className="appearance-none btn-secondary pl-3 pr-8 py-2 text-xs cursor-pointer focus:outline-none"
-                >
-                  <option value="7D">Last 7 Days</option>
-                  <option value="30D">Last 30 Days</option>
-                  <option value="90D">Last 90 Days</option>
-                  <option value="ALL">All Time</option>
-                </select>
-                <Calendar className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400 pointer-events-none" />
-              </div>
-
-              {/* Log Trade Button */}
-              <button
-                onClick={() => {
-                  setEditingTrade(null);
-                  setIsTradeModalOpen(true);
-                }}
-                className="btn-primary shrink-0"
-              >
-                <Plus className="w-4 h-4" />
-                <span className="hidden sm:inline">Log Trade</span>
-              </button>
-            </div>
-          </div>
-          
-          {/* Mobile Cards View (md:hidden) */}
-          <div className="md:hidden flex flex-col gap-3">
-            {loading ? (
-              Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="p-4 rounded-3xl bg-gray-50/70 dark:bg-neutral-900/40 border border-gray-100 dark:border-neutral-800 space-y-3 animate-pulse">
-                  <div className="flex justify-between items-center">
-                    <div className="w-24 h-5 rounded-xl bg-gray-200 dark:bg-neutral-800" />
-                    <div className="w-16 h-5 rounded-xl bg-gray-200 dark:bg-neutral-800" />
+          {/* Import status */}
+          <AnimatePresence initial={false}>
+            {isExtracting && (
+              <motion.div key="reading" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.28, ease: EASE }} className="overflow-hidden">
+                <div className="ink-card px-5 py-4 flex items-center gap-3">
+                  <span className="ink-skel w-9 h-9 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[13px]">Reading your screenshot</div>
+                    <div className="text-[12px] ink-t3 mt-0.5">This can take a few seconds. You will get to check every trade before it is saved.</div>
                   </div>
-                  <div className="w-full h-10 rounded-xl bg-gray-200 dark:bg-neutral-800" />
                 </div>
-              ))
-            ) : (trades || []).length === 0 ? (
-              <div className="py-12 text-center flex flex-col items-center justify-center p-6 bg-gray-50/50 dark:bg-neutral-900/30 rounded-3xl border border-dashed border-gray-200 dark:border-neutral-800">
-                <div className="w-10 h-10 rounded-2xl bg-blue-500/10 text-blue-500 flex items-center justify-center mb-3">
-                  <Sparkles className="w-5 h-5" />
-                </div>
-                <h4 className="text-sm font-bold text-gray-900 dark:text-white mb-1">No trades found</h4>
-                <p className="text-xs text-gray-400 mb-4 max-w-xs">Try resetting your filters or log a new trade execution.</p>
-                <button
-                  onClick={() => { setEditingTrade(null); setIsTradeModalOpen(true); }}
-                  className="btn-primary px-4 py-2 text-xs font-semibold rounded-2xl shadow-xs"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Log Trade
-                </button>
-              </div>
-            ) : (
-              (trades || []).map((trade, index) => {
-                const isSelected = selectedTradeIds.includes(trade.id);
-                const isPos = trade.isPositive || Number(trade.pnl) >= 0;
-                const isBuy = trade.action?.toUpperCase() === 'BUY';
-                return (
-                  <div
-                    key={trade.id}
-                    onClick={() => handleOpenEditTrade(trade)}
-                    className={`p-4 rounded-3xl border transition-all duration-200 flex flex-col gap-3.5 cursor-pointer shadow-2xs hover:shadow-xs group ${
-                      isSelected 
-                        ? 'bg-blue-50/80 dark:bg-blue-950/40 border-blue-400 dark:border-blue-600/70 ring-1 ring-blue-500/20' 
-                        : 'bg-white dark:bg-[#16181f] border-gray-200/70 dark:border-neutral-800 hover:border-gray-300 dark:hover:border-neutral-700'
-                    }`}
-                  >
-                    {/* Top Row: Checkbox, #, Symbol, Action Pill, P&L */}
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <button
-                          onClick={(e) => toggleSelectTrade(trade.id, e)}
-                          className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 rounded-lg"
-                        >
-                          {isSelected ? (
-                            <CheckSquare className="w-4 h-4 text-blue-500" />
-                          ) : (
-                            <Square className="w-4 h-4 text-gray-300 dark:text-gray-600" />
-                          )}
-                        </button>
-                        <span className={`w-7 h-7 rounded-xl flex items-center justify-center text-[10px] font-black uppercase tracking-wider ${
-                          isBuy 
-                            ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20' 
-                            : 'bg-rose-500/10 text-rose-500 border border-rose-500/20'
-                        }`}>
-                          {isBuy ? 'B' : 'S'}
-                        </span>
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-sm font-bold text-gray-900 dark:text-white truncate">
-                              {trade.symbol}
-                            </span>
-                            <span className={`px-1.5 py-0.2 rounded-md text-[9px] font-extrabold uppercase ${
-                              isBuy 
-                                ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400' 
-                                : 'bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400'
-                            }`}>
-                              {trade.action}
-                            </span>
-                          </div>
-                          <span className="text-[10px] text-gray-400 font-medium tabular-nums">
-                            {getTradeDate(trade.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className={`text-sm font-black tabular-nums tracking-tight px-2.5 py-1 rounded-xl ${
-                        isPos 
-                          ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/50 dark:border-emerald-800/40' 
-                          : 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border border-rose-200/50 dark:border-rose-800/40'
-                      }`}>
-                        {formatCurrency(trade.pnl)}
-                      </div>
-                    </div>
-
-                    {/* Middle details row: Entry, Exit, Volume, Confidence */}
-                    <div className="grid grid-cols-3 gap-2 p-2.5 rounded-2xl bg-gray-50/70 dark:bg-neutral-900/50 border border-gray-100 dark:border-neutral-800/50 text-xs">
-                      <div>
-                        <span className="text-[10px] text-gray-400 font-medium block uppercase tracking-wider">Prices</span>
-                        <span className="text-[11px] font-semibold text-gray-700 dark:text-gray-300 tabular-nums truncate block mt-0.5">
-                          {trade.entry || '—'} ➔ {trade.exit || '—'}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-gray-400 font-medium block uppercase tracking-wider">Lot Size</span>
-                        <span className="text-[11px] font-semibold text-gray-700 dark:text-gray-300 tabular-nums block mt-0.5">
-                          {trade.size || '1.0 Lot'}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-gray-400 font-medium block uppercase tracking-wider">Session</span>
-                        <span className="text-[11px] font-semibold text-gray-700 dark:text-gray-300 tabular-nums truncate block mt-0.5">
-                          {trade.session || 'Else'}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Bottom tag / strategy badges if present */}
-                    {(trade.strategy || (trade.tags && trade.tags.length > 0)) && (
-                      <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                        {trade.strategy && (
-                          <span className="px-2 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 text-[10px] font-semibold border border-blue-200/50 dark:border-blue-800/30">
-                            {trade.strategy}
-                          </span>
-                        )}
-                        {trade.tags && Array.isArray(trade.tags) && trade.tags.map((tag: string) => (
-                          <span key={tag} className="px-2 py-0.5 rounded-lg bg-gray-100 dark:bg-neutral-800 text-gray-600 dark:text-gray-400 text-[10px] font-medium border border-gray-200/40 dark:border-neutral-700/40">
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })
+              </motion.div>
             )}
-          </div>
+            {extractionError && !isExtracting && (
+              <motion.div key="error" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.28, ease: EASE }} className="overflow-hidden">
+                <div className="ink-card px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3" style={{ borderColor: 'color-mix(in srgb, var(--i-down) 30%, transparent)' }}>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] ink-down">Import did not finish</div>
+                    <div className="text-[12.5px] ink-t2 mt-0.5 break-words">
+                      {extractionError.includes('decommissioned')
+                        ? 'The model your Groq key used has been retired. Add a Gemini key or an updated Groq key to import again.'
+                        : extractionError}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button className="ink-btn-ghost ink-btn-sm" onClick={() => setExtractionError(null)}>Dismiss</button>
+                    <button className="ink-btn ink-btn-sm" onClick={() => setIsAiConfigOpen(true)}><KeyRound className="w-3 h-3" /> Set up keys</button>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-          {/* Desktop Table View (hidden md:block) - Modern Sleek Data Grid */}
-          <div className="hidden md:block overflow-x-auto -mx-2 px-2">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider border-b border-gray-100 dark:border-neutral-800">
-                  <th className="py-3 pl-3 w-10">
-                    <button 
-                      onClick={toggleSelectAll}
-                      className="p-1 hover:bg-gray-100 dark:hover:bg-neutral-800 rounded-lg transition-colors cursor-pointer"
-                    >
-                      {selectedTradeIds.length === trades.length && trades.length > 0 ? (
-                        <CheckSquare className="w-4 h-4 text-blue-500" />
-                      ) : (
-                        <Square className="w-4 h-4 text-gray-300 dark:text-gray-600" />
-                      )}
-                    </button>
-                  </th>
-                  <th className="py-3 px-2 font-semibold">#</th>
-                  <th className="py-3 px-3 font-semibold">DATE</th>
-                  <th className="py-3 px-3 font-semibold">SYMBOL</th>
-                  <th className="py-3 px-2 font-semibold">SIDE</th>
-                  <th className="py-3 px-3 font-semibold">SIZE</th>
-                  <th className="py-3 px-3 font-semibold">ENTRY</th>
-                  <th className="py-3 px-3 font-semibold">EXIT</th>
-                  <th className="py-3 px-3 font-semibold">SESSION</th>
-                  <th className="py-3 px-3 font-semibold">STRATEGY</th>
-                  <th className="py-3 pr-4 font-semibold text-right">NET P&L</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100/80 dark:divide-neutral-800/50 text-xs">
-                {loading ? (
-                  Array.from({ length: 5 }).map((_, i) => (
-                    <tr key={i} className="animate-pulse">
-                      <td className="py-4 pl-3"><div className="w-4 h-4 rounded bg-gray-200 dark:bg-neutral-800" /></td>
-                      <td className="py-4 px-2"><div className="w-5 h-4 rounded bg-gray-200 dark:bg-neutral-800" /></td>
-                      <td className="py-4 px-3"><div className="w-20 h-4 rounded bg-gray-200 dark:bg-neutral-800" /></td>
-                      <td className="py-4 px-3"><div className="w-16 h-4 rounded bg-gray-200 dark:bg-neutral-800" /></td>
-                      <td className="py-4 px-2"><div className="w-12 h-5 rounded-full bg-gray-200 dark:bg-neutral-800" /></td>
-                      <td className="py-4 px-3"><div className="w-12 h-4 rounded bg-gray-200 dark:bg-neutral-800" /></td>
-                      <td className="py-4 px-3"><div className="w-16 h-4 rounded bg-gray-200 dark:bg-neutral-800" /></td>
-                      <td className="py-4 px-3"><div className="w-16 h-4 rounded bg-gray-200 dark:bg-neutral-800" /></td>
-                      <td className="py-4 px-3"><div className="w-14 h-4 rounded bg-gray-200 dark:bg-neutral-800" /></td>
-                      <td className="py-4 px-3"><div className="w-20 h-4 rounded bg-gray-200 dark:bg-neutral-800" /></td>
-                      <td className="py-4 pr-4"><div className="w-20 h-4 rounded bg-gray-200 dark:bg-neutral-800 ml-auto" /></td>
-                    </tr>
-                  ))
-                ) : (trades || []).length === 0 ? (
-                  <tr>
-                    <td colSpan={11} className="py-16 text-center">
-                      <div className="flex flex-col items-center justify-center p-6">
-                        <div className="w-12 h-12 rounded-2xl bg-blue-500/10 text-blue-500 flex items-center justify-center mb-3">
-                          <Sparkles className="w-6 h-6" />
-                        </div>
-                        <h4 className="text-sm font-bold text-gray-900 dark:text-white mb-1">No trades match this filter</h4>
-                        <p className="text-xs text-gray-400 mb-4 max-w-sm">Try resetting pair/strategy filters or log a new execution.</p>
-                        <button
-                          onClick={() => { setEditingTrade(null); setIsTradeModalOpen(true); }}
-                          className="btn-primary px-4 py-2 text-xs font-semibold rounded-2xl shadow-xs"
-                        >
-                          <Plus className="w-3.5 h-3.5" /> Log New Trade (N)
-                        </button>
+          {/* Summary */}
+          {scoped.length > 0 && (
+            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
+              {summary.map((x, i) => (
+                <Rise key={x.label} i={1 + i * 0.5} className={`ink-card px-4 py-3.5 min-w-0 ${i === 0 ? `ink-hero col-span-2 md:col-span-1 ${net >= 0 ? 'ink-hero-up' : 'ink-hero-down'} overflow-hidden` : ''}`}>
+                  <div className="ink-label">{x.label}</div>
+                  <div className={`${i === 0 ? 'text-[26px]' : 'text-[15px] sm:text-[19px]'} ink-num leading-tight mt-1.5 truncate ${x.cls || ''}`}>{x.value}</div>
+                  {x.sub && <div className="text-[11px] ink-t3 ink-tnum mt-1 truncate">{x.sub}</div>}
+                </Rise>
+              ))}
+            </div>
+          )}
+
+          {/* Filters */}
+          {scoped.length > 0 && (
+            <Rise i={3} className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+              <label className="relative shrink-0">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ink-t3" />
+                <input className="ink-input" style={{ paddingLeft: 32, borderRadius: 99 }} placeholder="Search symbol, strategy or tag" value={q} onChange={e => setQ(e.target.value)} aria-label="Search trades" />
+              </label>
+              {uniqueSymbols.length > 1 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  {["ALL", ...uniqueSymbols].map(s => (
+                    <button key={s} className={`ink-chip ${filterSymbol === s ? 'ink-chip-on' : ''}`} style={{ padding: '6px 12px', fontSize: 12, borderRadius: 99 }} onClick={() => setFilterSymbol(s)}>{s === "ALL" ? "All symbols" : s}</button>
+                  ))}
+                </div>
+              )}
+              {uniqueStrategies.length > 0 && (
+                <select className="ink-input !w-auto !py-1.5 !text-[12px] shrink-0 max-w-[190px]" style={{ borderRadius: 99 }} value={filterStrategy} onChange={e => setFilterStrategy(e.target.value)} aria-label="Strategy">
+                  <option value="ALL">All strategies</option>
+                  {uniqueStrategies.map(s => <option key={s} value={s}>{s}</option>)}
+                </select>
+              )}
+              <span className="flex-1" />
+              {list.length > 0 && (
+                <span className="text-[12px] ink-t3 inline-flex items-center gap-2 cursor-pointer shrink-0" onClick={() => pick(allIds)}>
+                  <Tick on={allIds.every(i => picked.has(i))} onClick={() => pick(allIds)} label="Select all" /> Select all
+                </span>
+              )}
+            </Rise>
+          )}
+
+          {/* Trades, day by day */}
+          {loading ? (
+            <div className="ink-card p-5 space-y-2.5">{Array.from({ length: 6 }).map((_, i) => <div key={i} className="ink-skel h-11" />)}</div>
+          ) : list.length === 0 ? (
+            <Rise i={2} className="ink-card">
+              {scoped.length === 0 ? (
+                <div className="py-12 px-6 text-center">
+                  <h3 className="text-[17px]">{filterRange === "ALL" ? 'No trades here yet' : 'No trades in this period'}</h3>
+                  <p className="text-[13px] ink-t3 mt-1.5 max-w-sm mx-auto">Log a trade by hand, or import a screenshot of your broker history and check the trades it finds.</p>
+                  <div className="flex items-center justify-center gap-2 mt-5 flex-wrap">
+                    <button className="ink-btn" onClick={handleOpenNewTrade}><Plus className="w-3.5 h-3.5" /> Log trade</button>
+                    <button className="ink-btn-ghost" onClick={handleImportClick} disabled={isExtracting}><UploadCloud className="w-3.5 h-3.5" /> Import screenshot</button>
+                    {filterRange !== "ALL" && <button className="ink-btn-ghost" onClick={() => setFilterRange("ALL")}>Show all time</button>}
+                  </div>
+                </div>
+              ) : (
+                <div className="py-12 px-6 text-center">
+                  <h3 className="text-[17px]">Nothing matches</h3>
+                  <p className="text-[13px] ink-t3 mt-1.5">Try a different search or filter.</p>
+                  {filtersOn && <button className="ink-btn-ghost mt-4" onClick={clearFilters}>Clear filters</button>}
+                </div>
+              )}
+            </Rise>
+          ) : (
+            <div className="space-y-4">
+              {groups.slice(0, shownDays).map(([k, rows], gi) => {
+                const dayNet = rows.reduce((s, r) => s + r.pnl, 0);
+                const w = rows.filter(r => r.pnl > 0).length;
+                const l = rows.filter(r => r.pnl < 0).length;
+                const c = dayNet >= 0 ? 'var(--i-up)' : 'var(--i-down)';
+                const ids = rows.map(r => r.t.id);
+                return (
+                  <Rise key={k} i={Math.min(gi, 6) * 0.6 + 4} className="ink-card overflow-hidden">
+                    {/* Day header */}
+                    <div className="relative flex items-center gap-3 px-4 sm:px-6 py-3.5 border-b" style={{ borderColor: 'var(--i-line)', background: `linear-gradient(to right, color-mix(in srgb, ${c} 9%, transparent), transparent 55%)` }}>
+                      <Tick on={ids.every(i => picked.has(i))} onClick={() => pick(ids)} label="Select day" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[14px]" style={{ fontWeight: 500 }}>{format(new Date(k + 'T12:00:00'), 'EEEE, MMM d')}</div>
+                        <div className="text-[11px] ink-t3 ink-tnum mt-0.5">{rows.length} trade{rows.length === 1 ? '' : 's'} · {w} won · {l} lost</div>
                       </div>
-                    </td>
-                  </tr>
-                ) : (
-                  (trades || []).map((trade, index) => {
-                    const isSelected = selectedTradeIds.includes(trade.id);
-                    const isPos = trade.isPositive || Number(trade.pnl) >= 0;
-                    const isBuy = trade.action?.toUpperCase() === 'BUY';
-                    return (
-                      <tr 
-                        key={trade.id} 
-                        className={`transition-colors duration-150 group cursor-pointer ${
-                          isSelected 
-                            ? 'bg-blue-50/70 dark:bg-blue-950/30' 
-                            : 'hover:bg-gray-50/80 dark:hover:bg-neutral-800/40'
-                        }`}
-                        onClick={() => handleOpenEditTrade(trade)}
-                      >
-                        <td className="py-3.5 pl-3" onClick={(e) => toggleSelectTrade(trade.id, e)}>
-                          <button className="p-1 hover:bg-gray-200 dark:hover:bg-neutral-700 rounded-lg transition-colors cursor-pointer">
-                            {isSelected ? (
-                              <CheckSquare className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                            ) : (
-                              <Square className="w-4 h-4 text-gray-300 dark:text-gray-600" />
-                            )}
-                          </button>
-                        </td>
-                        <td className="py-3.5 px-2 text-gray-400 font-semibold tabular-nums text-[11px]">
-                          {trades.length - index}
-                        </td>
-                        <td className="py-3.5 px-3 text-gray-500 dark:text-gray-400 font-medium tabular-nums whitespace-nowrap">
-                          {getTradeDate(trade.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                        </td>
-                        <td className="py-3.5 px-3">
-                          <span className="font-bold text-gray-900 dark:text-white group-hover:text-blue-500 transition-colors">
-                            {trade.symbol}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-2">
-                          <span className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider ${
-                            isBuy 
-                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' 
-                              : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
-                          }`}>
-                            {trade.action}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-3 text-gray-600 dark:text-gray-300 font-mono text-[11px] tabular-nums whitespace-nowrap">
-                          {trade.size || '1.0 Lot'}
-                        </td>
-                        <td className="py-3.5 px-3 text-gray-600 dark:text-gray-300 tabular-nums whitespace-nowrap font-medium">
-                          {trade.entry || "—"}
-                        </td>
-                        <td className="py-3.5 px-3 text-gray-600 dark:text-gray-300 tabular-nums whitespace-nowrap font-medium">
-                          {trade.exit || "—"}
-                        </td>
-                        <td className="py-3.5 px-3 whitespace-nowrap">
-                          <span className="px-2 py-0.5 rounded-md bg-gray-100 dark:bg-neutral-800 text-gray-500 dark:text-gray-400 font-medium text-[10px]">
-                            {trade.session || "Else"}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-3">
-                          <div className="flex items-center gap-1.5 flex-wrap max-w-[200px]">
-                            {trade.strategy && (
-                              <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 text-[10px] font-semibold border border-blue-200/40 dark:border-blue-800/30 truncate">
-                                {trade.strategy}
-                              </span>
-                            )}
-                            {trade.tags && Array.isArray(trade.tags) && trade.tags.slice(0, 2).map((tag: string) => (
-                              <span key={tag} className="px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-neutral-800 text-gray-500 dark:text-gray-400 text-[10px] font-normal truncate">
-                                {tag}
-                              </span>
-                            ))}
+                      <div className="hidden sm:flex items-center gap-[3px]" aria-hidden>
+                        {[...rows].reverse().slice(0, 24).map(r => <span key={r.t.id} className="w-[5px] rounded-full" style={{ height: 6 + (Math.abs(r.pnl) / maxAbs) * 16, background: grad(r.pnl >= 0 ? 'var(--i-up)' : 'var(--i-down)', 'top') }} />)}
+                      </div>
+                      <span className={`text-[17px] ink-num w-[110px] text-right ${tone(dayNet)}`}>{money(dayNet)}</span>
+                    </div>
+                    <div className={`hidden md:grid ${COLS} gap-3 px-6 pt-3 pb-2 ink-label`}>
+                      <span /><span>Time</span><span>Symbol</span><span>Entry → Exit</span><span>Session</span><span>Strategy & tags</span><span className="text-right">Net P&L</span>
+                    </div>
+                    {rows.map(({ t, d, pnl }) => {
+                      const tc = pnl > 0 ? 'var(--i-up)' : pnl < 0 ? 'var(--i-down)' : 'var(--i-tx-4)';
+                      const tags = tagsOf(t);
+                      const frac = Math.abs(pnl) / maxAbs;
+                      const on = picked.has(t.id);
+                      const side = <span className={`ink-chip ${isBuy(t) ? 'ink-chip-up' : 'ink-chip-down'}`}>{isBuy(t) ? 'Buy' : 'Sell'}</span>;
+                      return (
+                        <div key={t.id} onClick={() => handleOpenEditTrade(t)} className="ink-row relative border-t first:border-t-0 md:first:border-t" style={{ borderColor: 'var(--i-line)', background: on ? 'rgb(var(--i-hi) / .05)' : undefined }}>
+                          <span className="absolute left-0 top-2.5 bottom-2.5 w-[3px] rounded-r-full" style={{ background: grad(tc, 'bottom') }} />
+                          {/* desktop */}
+                          <div className={`hidden md:grid ${COLS} gap-3 px-6 py-3 items-center text-[13px]`}>
+                            <Tick on={on} onClick={() => pick([t.id])} label="Select trade" />
+                            <span>
+                              <span className="block ink-tnum ink-t2">{timeOf(d)}</span>
+                              {t.duration && t.duration !== "—" && <span className="block text-[11px] ink-t4 ink-tnum truncate">{t.duration}</span>}
+                            </span>
+                            <span className="flex items-center gap-2 min-w-0">
+                              <span className="truncate" style={{ fontWeight: 600 }}>{t.symbol}</span>{side}
+                              <span className="text-[12px] ink-t3 ink-tnum truncate">{t.size || '1.0 Lot'}</span>
+                            </span>
+                            <span className="ink-tnum ink-t2 truncate">{t.entry || '—'} <span style={{ color: tc }}>→</span> {t.exit || '—'}</span>
+                            <span className="ink-t3 truncate">{!t.session || t.session === 'Else' ? '—' : t.session}</span>
+                            <span className="flex items-center gap-1 min-w-0 overflow-hidden">
+                              {!t.strategy && tags.length === 0 && <span className="ink-t4">—</span>}
+                              {t.strategy && <span className="ink-chip truncate" style={{ color: 'var(--i-tx)' }}>{t.strategy}</span>}
+                              {tags.slice(0, 2).map(x => <span key={x} className="ink-chip truncate">{x}</span>)}
+                              {tags.length > 2 && <span className="text-[11px] ink-t4 shrink-0">+{tags.length - 2}</span>}
+                            </span>
+                            <span className="text-right">
+                              <span className={`block ink-num text-[14px] ${tone(pnl)}`}>{money(pnl)}</span>
+                              <span className="block h-[3px] rounded-full mt-1.5 ml-auto" style={{ width: `${Math.max(4, frac * 100)}%`, background: grad(tc, 'left') }} />
+                            </span>
                           </div>
-                        </td>
-                        <td className="py-3.5 pr-4 text-right">
-                          <span className={`text-xs sm:text-sm font-extrabold tabular-nums tracking-tight font-headline ${
-                            isPos ? 'text-emerald-500' : 'text-rose-500'
-                          }`}>
-                            {formatCurrency(trade.pnl)}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })
+                          {/* mobile */}
+                          <div className="md:hidden flex items-center gap-3 px-4 py-3">
+                            <Tick on={on} onClick={() => pick([t.id])} label="Select trade" />
+                            <span className="text-[12px] ink-tnum ink-t3 w-10 shrink-0">{timeOf(d)}</span>
+                            <span className="min-w-0 flex-1">
+                              <span className="flex items-center gap-1.5 text-[13px]" style={{ fontWeight: 600 }}><span className="truncate">{t.symbol}</span> {side}</span>
+                              <span className="block text-[11px] ink-t3 ink-tnum truncate mt-0.5">{t.entry || '—'} → {t.exit || '—'}{t.strategy ? ` · ${t.strategy}` : tags[0] ? ` · ${tags[0]}` : ''}</span>
+                            </span>
+                            <span className="text-right shrink-0">
+                              <span className={`block text-[14px] ink-num ${tone(pnl)}`}>{money(pnl)}</span>
+                              <span className="block text-[11px] ink-t3 ink-tnum">{t.size || '1.0 Lot'}</span>
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </Rise>
+                );
+              })}
+              {groups.length > shownDays && (
+                <button className="ink-card w-full py-3.5 text-[13px] ink-t2 ink-row" onClick={() => setShownDays(n => n + 10)}>
+                  Show earlier days <span className="ink-t4">· {groups.length - shownDays} more</span>
+                </button>
+              )}
+            </div>
+          )}
+        </main>
+
+        {/* Selection bar */}
+        <AnimatePresence>
+          {count > 0 && (
+            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 20 }} transition={{ duration: 0.28, ease: EASE }} className="fixed bottom-6 left-0 right-0 z-50 flex justify-center px-3 pointer-events-none">
+              <div className="ink-overlay pointer-events-auto flex items-center gap-2 pl-4 pr-2 py-2 max-w-full" style={{ borderRadius: 14 }}>
+                {isTagging ? (
+                  <form className="flex items-center gap-2" onSubmit={e => { e.preventDefault(); handleBulkTag(); }}>
+                    <input className="ink-input !py-1.5 !text-[12px] !w-36" value={newTag} onChange={e => setNewTag(e.target.value)} placeholder="Tag name" aria-label="Tag to add" autoFocus />
+                    <button type="submit" className="ink-btn ink-btn-sm" disabled={busy || !newTag.trim()}>{busy ? 'Adding…' : `Tag ${count}`}</button>
+                    <button type="button" className="ink-icon-btn" onClick={() => setIsTagging(false)} aria-label="Cancel"><X className="w-4 h-4" /></button>
+                  </form>
+                ) : isCommissioning ? (
+                  <form className="flex items-center gap-2" onSubmit={e => { e.preventDefault(); handleBulkCommission(); }}>
+                    <input className="ink-input ink-tnum !py-1.5 !text-[12px] !w-32" type="number" step="0.01" value={bulkCommission} onChange={e => setBulkCommission(e.target.value)} placeholder="Fee per trade" aria-label="Fee to take off each trade" autoFocus />
+                    <button type="submit" className="ink-btn ink-btn-sm" disabled={busy || !bulkCommission.trim()} title="Takes this amount off the P&L of each selected trade">{busy ? 'Saving…' : 'Subtract'}</button>
+                    <button type="button" className="ink-icon-btn" onClick={() => setIsCommissioning(false)} aria-label="Cancel"><X className="w-4 h-4" /></button>
+                  </form>
+                ) : confirming ? (
+                  <>
+                    <span className="text-[13px]">Delete {count} trade{plural} for good?</span>
+                    <button className="ink-btn-ghost ink-btn-sm" onClick={() => setConfirming(false)} disabled={busy}>Cancel</button>
+                    <button className="ink-btn-danger ink-btn-sm" onClick={handleBulkDelete} disabled={busy}>{busy ? 'Deleting…' : 'Yes, delete'}</button>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-[13px] whitespace-nowrap mr-1">{bulkError ? <span className="ink-down">That didn't work.</span> : <><span className="ink-num">{count}</span> selected</>}</span>
+                    <button className="ink-btn-ghost ink-btn-sm" onClick={() => { resetBar(); setIsTagging(true); }} disabled={busy} title="Add a tag"><Tag className="w-3 h-3" /><span className="hidden sm:inline">Tag</span></button>
+                    <button className="ink-btn-ghost ink-btn-sm" onClick={() => { resetBar(); setIsCommissioning(true); }} disabled={busy} title="Take a fee off each trade"><span className="ink-tnum">$</span><span className="hidden sm:inline">Fee</span></button>
+                    {count > 1 && <button className="ink-btn-ghost ink-btn-sm" onClick={handleBulkClub} disabled={busy} title="Combine the selected trades into one"><Layers className="w-3 h-3" /><span className="hidden sm:inline">{busy ? 'Merging…' : 'Merge'}</span></button>}
+                    <button className="ink-btn-ghost ink-btn-sm" style={{ color: 'var(--i-down)', borderColor: 'color-mix(in srgb, var(--i-down) 45%, transparent)' }} onClick={() => setConfirming(true)} disabled={busy} title="Delete"><Trash2 className="w-3 h-3" /><span className="hidden sm:inline">Delete</span></button>
+                    <button className="ink-icon-btn" onClick={clearSelection} aria-label="Clear selection"><X className="w-4 h-4" /></button>
+                  </>
                 )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        {/* Summary Metric Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white dark:bg-[#16181f] p-5 rounded-3xl border border-gray-200/80 dark:border-neutral-800/80 shadow-2xs flex flex-col justify-between gap-2">
-            <p className="text-xs font-medium text-gray-400">Total Net P&L</p>
-            <h2 className={`text-2xl font-bold tabular-nums ${stats.totalPnl >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
-              {formatCurrency(stats.totalPnl)}
-            </h2>
-          </div>
-          
-          <div className="bg-white dark:bg-[#16181f] p-5 rounded-3xl border border-gray-200/80 dark:border-neutral-800/80 shadow-2xs flex flex-col justify-between gap-2">
-            <p className="text-xs font-medium text-gray-400">Win Rate</p>
-            <h2 className="text-2xl font-bold tabular-nums text-gray-900 dark:text-white">
-              {stats.winRate.toFixed(1)}%
-            </h2>
-          </div>
+        <TradeModal
+          isOpen={isTradeModalOpen}
+          onClose={() => { setIsTradeModalOpen(false); setEditingTrade(null); }}
+          onSubmit={handleTradeSubmit}
+          trade={editingTrade}
+        />
 
-          <div className="bg-white dark:bg-[#16181f] p-5 rounded-3xl border border-gray-200/80 dark:border-neutral-800/80 shadow-2xs flex flex-col justify-between gap-2">
-            <p className="text-xs font-medium text-gray-400">Avg. Trade Duration</p>
-            <h2 className="text-2xl font-bold tabular-nums text-gray-900 dark:text-white">
-              {stats.avgDuration}
-            </h2>
-          </div>
+        <ImportTradesModal
+          isOpen={isImportModalOpen}
+          onClose={() => setIsImportModalOpen(false)}
+          onSave={handleSaveImportedTrades}
+          initialData={extractedData}
+        />
 
-          <div className="bg-white dark:bg-[#16181f] p-5 rounded-3xl border border-gray-200/80 dark:border-neutral-800/80 shadow-2xs flex flex-col justify-between gap-2">
-            <p className="text-xs font-medium text-gray-400">Total Executed Trades</p>
-            <h2 className="text-2xl font-bold tabular-nums text-gray-900 dark:text-white">
-              {stats.totalTrades}
-            </h2>
+        {/* Keys for reading screenshots */}
+        <Modal
+          open={isAiConfigOpen}
+          onClose={() => setIsAiConfigOpen(false)}
+          title="Keys for screenshot import"
+          sub="A screenshot is read by Groq or Gemini using your own key. One key is enough. Keys stay in this browser."
+          footer={
+            <>
+              <button className="ink-btn-ghost" onClick={() => setIsAiConfigOpen(false)}>Cancel</button>
+              <button className="ink-btn" onClick={handleSaveAiKeys}>Save keys</button>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <Field label="Groq key" hint={<a href="https://console.groq.com/keys" target="_blank" rel="noreferrer" className="underline">Get a free key</a>}>
+              <input className="ink-input ink-mono" type="password" autoComplete="off" placeholder="gsk_..." value={tempAiKey} onChange={e => setTempAiKey(e.target.value)} />
+            </Field>
+            <Field label="Gemini key" hint={<a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="underline">Get a free key</a>}>
+              <input className="ink-input ink-mono" type="password" autoComplete="off" placeholder="AIza..." value={tempGeminiKey} onChange={e => setTempGeminiKey(e.target.value)} />
+            </Field>
           </div>
-        </div>
-
+        </Modal>
       </div>
-    </div>
+    </MotionConfig>
+  );
+}
+
+function Tick({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
+  return (
+    <button type="button" role="checkbox" aria-checked={on} aria-label={label} onClick={e => { e.stopPropagation(); onClick(); }} className="w-[18px] h-[18px] shrink-0 rounded-[5px] inline-flex items-center justify-center cursor-pointer transition-colors"
+      style={{ background: on ? 'var(--i-cta)' : 'transparent', border: `1px solid ${on ? 'transparent' : 'var(--i-line-2)'}`, color: 'var(--i-cta-tx)' }}>
+      {on && <Check className="w-3 h-3" strokeWidth={3} />}
+    </button>
   );
 }
