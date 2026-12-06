@@ -59,7 +59,10 @@ export async function loadDayTrades(db: SupabaseClient, userId: string, day: str
     const cols = probe.data?.[0] ? Object.keys(probe.data[0]).filter(c => c !== 'proof') : [];
     if (cols.length) {
       const owner = cols.includes('userId') ? 'userId' : 'user_id';
-      const { data } = await db.from('trades').select(cols.join(',')).eq(owner, userId);
+      // newest first and only the latest few hundred: today's trades are among them, and a long history is not read for one email
+      const made = cols.includes('createdAt') ? 'createdAt' : cols.includes('created_at') ? 'created_at' : '';
+      const q = db.from('trades').select(cols.join(',')).eq(owner, userId);
+      const { data } = await (made ? q.order(made, { ascending: false }) : q).limit(500);
       for (const t of (data as any[]) || []) {
         if (tradeDay(t.close_date || t.open_date || t.date || t.createdAt || t.created_at, tz, day) !== day) continue;
         out.push({
