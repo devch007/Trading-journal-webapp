@@ -145,7 +145,7 @@ export function Overview() {
               <button className="ink-icon-btn md:hidden -ml-1.5" onClick={() => document.dispatchEvent(new CustomEvent("toggleMobileSidebar"))} aria-label="Menu"><Menu className="w-4 h-4" /></button>
               <h1 className="text-[19px] ink-grad">Overview</h1>
             </div>
-            {both && <div className="min-w-0 overflow-x-auto no-scrollbar"><Seg value={source} onChange={v => setSource(v)} options={[["all", "Everything"], ["cfd", "CFD"], ["futures", "Futures"]] as const} /></div>}
+            {both && <div className="min-w-0 overflow-x-auto no-scrollbar"><Seg value={source} onChange={v => setSource(v)} options={[["all", "All"], ["cfd", "CFD"], ["futures", "Futures"]] as const} /></div>}
             <div className="flex items-center gap-2 shrink-0">
               <button className="ink-btn" onClick={logTrade}><Plus className="w-3.5 h-3.5" /><span className="hidden sm:inline">Log trade</span></button>
               <div className="hidden md:block"><ThemeToggle /></div>

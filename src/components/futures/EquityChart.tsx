@@ -29,12 +29,20 @@ export function EquityChart({ data, height = 240, compact = false, valueLabel = 
     return () => ro.disconnect();
   }, []);
 
-  const padT = compact ? 14 : 22, padB = compact ? 8 : 26, padR = compact ? 0 : 0;
+  // The full chart keeps a gutter on the right for the price scale
+  const padT = compact ? 14 : 22, padB = compact ? 8 : 28, padR = compact ? 0 : 60;
   const geo = useMemo(() => {
     const n = data.length;
     const vals = data.map(d => d.eq);
-    const max = Math.max(0, ...vals), min = Math.min(0, ...vals);
+    const hi = Math.max(0, ...vals), lo = Math.min(0, ...vals);
+    // Round the scale to tidy steps (1, 2, 2.5 or 5 times a power of ten) so the side numbers read cleanly
+    const rough = (hi - lo || 1) / 4;
+    const pow = Math.pow(10, Math.floor(Math.log10(rough)));
+    const step = [1, 2, 2.5, 5, 10].map(m => m * pow).find(v => v >= rough) || rough;
+    const max = hi, min = lo;
     const span = max - min || 1;
+    const ticks: number[] = [];
+    if (!compact) for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-6; v += step) ticks.push(Math.abs(v) < step / 1e6 ? 0 : v);
     const plotH = height - padT - padB, plotW = Math.max(1, w - padR);
     const X = (i: number) => (n <= 1 ? 0 : (i / (n - 1)) * plotW);
     const Y = (v: number) => padT + ((max - v) / span) * plotH;
@@ -62,7 +70,7 @@ export function EquityChart({ data, height = 240, compact = false, valueLabel = 
     };
     const zero = Y(0);
     const area = n ? `${line} L${pts[n - 1][0].toFixed(2)},${zero.toFixed(2)} L${pts[0][0].toFixed(2)},${zero.toFixed(2)} Z` : "";
-    return { pts, line, area, zero, max, min, plotW, yAt };
+    return { pts, line, area, zero, max, min, plotW, yAt, ticks, Y, X, step };
   }, [data, w, height, padT, padB, padR]);
 
   // Hover: springs make the marker travel smoothly
@@ -99,7 +107,26 @@ export function EquityChart({ data, height = 240, compact = false, valueLabel = 
   const cur = data[Math.min(idx, data.length - 1)];
   const prev = idx > 0 ? data[idx - 1] : null;
   const last = data[data.length - 1];
-  const fmtAxis = (v: number) => `${v < 0 ? "-" : v > 0 ? "+" : ""}$${Math.abs(v) >= 1000 ? `${(Math.abs(v) / 1000).toFixed(1)}k` : Math.round(Math.abs(v))}`;
+  const fmtAxis = (v: number) => {
+    const a = Math.abs(v), sign = v < 0 ? "-" : v > 0 ? "+" : "";
+    if (a >= 1000) return `${sign}$${(a / 1000).toFixed(geo.step < 1000 ? 1 : 0)}k`;
+    return `${sign}$${geo.step < 1 ? a.toFixed(2) : geo.step % 1 ? a.toFixed(1) : Math.round(a)}`;
+  };
+  const lastY = geo.pts.length ? geo.pts[geo.pts.length - 1][1] : 0;
+  // A few dates along the bottom, skipping repeats
+  const dates = useMemo(() => {
+    const n = data.length;
+    if (n < 2) return [] as { x: number; text: string; align: "start" | "middle" | "end" }[];
+    const want = Math.min(5, Math.max(2, Math.floor(geo.plotW / 150)));
+    const out: { x: number; text: string; align: "start" | "middle" | "end" }[] = [];
+    for (let k = 0; k < want; k++) {
+      const i = k === 0 ? 1 : Math.round(1 + (k / (want - 1)) * (n - 2));
+      const text = data[Math.min(i, n - 1)]?.label.split(" · ")[0] || "";
+      if (!text || out.some(o => o.text === text)) continue;
+      out.push({ x: k === 0 ? 0 : geo.X(i), text, align: k === 0 ? "start" : k === want - 1 ? "end" : "middle" });
+    }
+    return out;
+  }, [data, geo]);
 
   return (
     <div ref={wrap} className="relative select-none touch-pan-y" style={{ height, cursor: data.length > 1 ? "crosshair" : "default" }}
@@ -112,14 +139,17 @@ export function EquityChart({ data, height = 240, compact = false, valueLabel = 
                 {DOTS.map((d, i) => <circle key={i} cx={d.x} cy={d.y} r={d.r} fill={k === "u" ? "var(--i-up)" : "var(--i-down)"} opacity={d.o} />)}
               </pattern>
             ))}
-            <clipPath id={`up${id}`}><rect x={0} y={0} width={w} height={geo.zero} /></clipPath>
-            <clipPath id={`dn${id}`}><rect x={0} y={geo.zero} width={w} height={Math.max(0, height - geo.zero)} /></clipPath>
+            <clipPath id={`up${id}`}><rect x={0} y={0} width={geo.plotW + 1} height={geo.zero} /></clipPath>
+            <clipPath id={`dn${id}`}><rect x={0} y={geo.zero} width={geo.plotW + 1} height={Math.max(0, height - geo.zero)} /></clipPath>
             <clipPath id={`rv${id}`}><motion.rect x={-2} y={0} height={height} style={{ width: revealW }} /></clipPath>
             <linearGradient id={`fu${id}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fff" stopOpacity="1" /><stop offset="1" stopColor="#fff" stopOpacity="0.55" /></linearGradient>
             <mask id={`mu${id}`}><rect x={0} y={0} width={w} height={geo.zero} fill={`url(#fu${id})`} /></mask>
             <linearGradient id={`fd${id}`} x1="0" y1="1" x2="0" y2="0"><stop offset="0" stopColor="#fff" stopOpacity="1" /><stop offset="1" stopColor="#fff" stopOpacity="0.55" /></linearGradient>
             <mask id={`md${id}`}><rect x={0} y={geo.zero} width={w} height={Math.max(0, height - geo.zero)} fill={`url(#fd${id})`} /></mask>
           </defs>
+
+          {/* scale lines */}
+          {geo.ticks.map(v => v !== 0 && <line key={v} x1={0} x2={geo.plotW} y1={geo.Y(v)} y2={geo.Y(v)} stroke="var(--i-line)" strokeDasharray="2 5" />)}
 
           <g clipPath={`url(#rv${id})`}>
             {/* soft tint under the grain */}
@@ -134,7 +164,8 @@ export function EquityChart({ data, height = 240, compact = false, valueLabel = 
           </g>
 
           {/* zero line */}
-          <line x1={0} x2={w} y1={geo.zero} y2={geo.zero} stroke="var(--i-line-2)" />
+          <line x1={0} x2={geo.plotW} y1={geo.zero} y2={geo.zero} stroke="var(--i-line-2)" />
+          {!compact && <line x1={geo.plotW} x2={geo.plotW} y1={padT - 8} y2={height - padB + 6} stroke="var(--i-line)" />}
 
           {/* everything right of the cursor falls back */}
           <motion.rect y={0} height={height} fill="var(--i-panel)" style={{ x: dimX, width: dimW, opacity: dimO }} pointerEvents="none" />
@@ -148,10 +179,15 @@ export function EquityChart({ data, height = 240, compact = false, valueLabel = 
 
       {!compact && w > 0 && data.length > 1 && (
         <>
-          <span className="absolute right-2 ink-label pointer-events-none" style={{ top: Math.min(height - padB - 12, geo.zero + 5), fontSize: 9 }}>$0</span>
-          {geo.max > 0 && <span className="absolute right-2 ink-label pointer-events-none" style={{ top: 4, fontSize: 9 }}>{fmtAxis(geo.max)}</span>}
-          <span className="absolute left-5 sm:left-6 bottom-2 ink-label pointer-events-none" style={{ fontSize: 9 }}>{data[1]?.label.split(" · ")[0]}</span>
-          <span className="absolute right-2 bottom-2 ink-label pointer-events-none" style={{ fontSize: 9 }}>{last.label.split(" · ")[0]}</span>
+          {/* price scale on the right */}
+          {geo.ticks.map(v => Math.abs(geo.Y(v) - lastY) > 13 && (
+            <span key={v} className="absolute ink-tnum pointer-events-none -translate-y-1/2" style={{ left: geo.plotW + 8, top: geo.Y(v), fontSize: 10.5, color: v === 0 ? "var(--i-tx-2)" : "var(--i-tx-3)" }}>{v === 0 ? "$0" : fmtAxis(v)}</span>
+          ))}
+          {/* where the curve stands now */}
+          <span className="absolute ink-tnum pointer-events-none -translate-y-1/2 px-1.5 py-0.5 rounded-md" style={{ left: geo.plotW + 4, top: lastY, fontSize: 10.5, fontWeight: 600, color: "var(--i-cta-tx)", background: last.eq >= 0 ? "var(--i-up)" : "var(--i-down)" }}>{money(last.eq, Math.abs(last.eq) < 1000 ? 0 : 0)}</span>
+          {dates.map(d => (
+            <span key={d.text} className="absolute bottom-1.5 ink-label pointer-events-none whitespace-nowrap" style={{ fontSize: 9, ...(d.align === "start" ? { left: 20 } : d.align === "end" ? { right: w - geo.plotW + 6 } : { left: d.x, transform: "translateX(-50%)" }) }}>{d.text}</span>
+          ))}
         </>
       )}
 
