@@ -10,7 +10,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { AccountProvider } from './contexts/AccountContext';
 import { StrategyProvider } from './contexts/StrategyContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { motion } from 'motion/react';
+import { BootScreen } from './components/BootScreen';
 import './styles/ink.css';
 
 // Lazy-loaded routes for performance & production code-splitting
@@ -29,21 +29,8 @@ const ResetPassword = lazy(() => import('./pages/ResetPassword').then(m => ({ de
 const Login = lazy(() => import('./pages/Login').then(m => ({ default: m.Login })));
 const Onboarding = lazy(() => import('./pages/Onboarding').then(m => ({ default: m.Onboarding })));
 
-/** Full-screen loading state, shown outside the app layout: a small breathing green orb on the ink background */
-function LoadingScreen({ label }: { label: string }) {
-  return (
-    <div className="ink min-h-screen flex flex-col items-center justify-center gap-4" role="status" aria-live="polite">
-      <span className="relative inline-flex w-7 h-7" aria-hidden>
-        <motion.span className="absolute inset-0 rounded-full" style={{ background: 'var(--i-up)' }} animate={{ scale: [1, 1.7], opacity: [0.35, 0] }} transition={{ duration: 1.6, repeat: Infinity, ease: 'easeOut' }} />
-        <span className="absolute inset-0 rounded-full" style={{ background: 'radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--i-up) 55%, white), var(--i-up) 55%, color-mix(in srgb, var(--i-up) 55%, black))', boxShadow: '0 0 18px color-mix(in srgb, var(--i-up) 35%, transparent), inset 0 1px 1px rgba(255,255,255,.35)' }} />
-      </span>
-      <span className="text-[12.5px] ink-t3">{label}</span>
-    </div>
-  );
-}
-
 function PageLoadingFallback() {
-  return <LoadingScreen label="Loading" />;
+  return <BootScreen label="Loading" late />;
 }
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -51,7 +38,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const location = useLocation();
 
   if (loading) {
-    return <LoadingScreen label="Loading your session" />;
+    return <BootScreen label="Loading your session" />;
   }
 
   if (!user) {

@@ -9,6 +9,51 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@100..900&family=Geist+Mono:wght@100..900&display=swap" rel="stylesheet">
+    <style id="boot-css">
+      /* The loading screen. It lives here so it shows before any script has loaded; the app draws the same markup while it signs you in. */
+      .boot { --b-bg: #0e0e11; --b-tx: #f5f5f6; --b-t3: #9a9aa3; --b-v: #8f7bff; --b-g: #34e2a0; --b-line: rgb(255 255 255 / .07); position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; overflow: hidden; background: var(--b-bg); color: var(--b-tx); font-family: Geist, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+      html.light .boot { --b-bg: #f5f4fb; --b-tx: #14121f; --b-t3: #6a6780; --b-v: #5a3df0; --b-g: #059669; --b-line: rgb(34 26 78 / .07); }
+      .boot-aurora i { position: absolute; width: 52vmax; height: 52vmax; border-radius: 50%; filter: blur(90px); opacity: .32; will-change: transform; }
+      html.light .boot-aurora i { opacity: .2; }
+      .boot-aurora i:nth-child(1) { background: var(--b-v); left: -14vmax; top: -18vmax; animation: boot-drift 11s ease-in-out infinite alternate; }
+      .boot-aurora i:nth-child(2) { background: var(--b-g); right: -18vmax; bottom: -22vmax; animation: boot-drift 13s ease-in-out infinite alternate-reverse; }
+      .boot-aurora i:nth-child(3) { background: #b06bff; width: 30vmax; height: 30vmax; left: 46%; top: 54%; opacity: .14; animation: boot-drift 9s ease-in-out infinite alternate; }
+      .boot-grid { position: absolute; inset: 0; background-image: linear-gradient(var(--b-line) 1px, transparent 1px), linear-gradient(90deg, var(--b-line) 1px, transparent 1px); background-size: 44px 44px; -webkit-mask-image: radial-gradient(circle at 50% 46%, #000 0, transparent 62%); mask-image: radial-gradient(circle at 50% 46%, #000 0, transparent 62%); animation: boot-pan 14s linear infinite; }
+      .boot-core { position: relative; display: flex; flex-direction: column; align-items: center; animation: boot-in .6s cubic-bezier(.2,.8,.2,1) both; }
+      .boot-mark { position: relative; width: 104px; height: 104px; display: grid; place-items: center; }
+      .boot-ring { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 0deg, transparent 0 58%, var(--b-v) 80%, var(--b-g) 100%); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px)); mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px)); animation: boot-spin 1.5s linear infinite; }
+      .boot-ring2 { inset: -13px; opacity: .35; background: conic-gradient(from 180deg, transparent 0 74%, var(--b-g) 100%); animation: boot-spin 3.4s linear infinite reverse; }
+      .boot-tile { width: 62px; height: 62px; border-radius: 19px; display: grid; place-items: center; font-size: 27px; font-weight: 700; color: #fff; background: linear-gradient(140deg, #7c5cff, #a77bff 55%, #34e2a0 135%); box-shadow: 0 12px 40px rgb(124 92 255 / .5), inset 0 1px 0 rgb(255 255 255 / .4); animation: boot-breathe 2.4s ease-in-out infinite; }
+      .boot-name { margin-top: 20px; font-size: 25px; font-weight: 600; letter-spacing: -.045em; }
+      .boot-chart { width: 240px; height: 72px; margin-top: 26px; overflow: visible; }
+      .boot-bars rect { fill: var(--b-v); opacity: .16; transform-box: fill-box; transform-origin: 50% 100%; animation: boot-rise 2.8s ease-in-out infinite; }
+      .boot-run { animation: boot-fade 2.8s linear infinite; }
+      .boot-line { fill: none; stroke: url(#boot-g); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; filter: drop-shadow(0 0 7px rgb(52 226 160 / .55)); animation: boot-draw 2.8s linear infinite; }
+      .boot-clip { transform-box: fill-box; transform-origin: 0 50%; animation: boot-wipe 2.8s linear infinite; }
+      .boot-dot { fill: #fff; filter: drop-shadow(0 0 6px var(--b-g)) drop-shadow(0 0 14px var(--b-g)); offset-path: path("M4 58 C 22 57, 30 40, 46 44 S 70 60, 86 46 S 108 22, 124 30 S 146 44, 162 28 S 196 6, 236 10"); offset-rotate: 0deg; offset-distance: 0%; animation: boot-ride 2.8s linear infinite; }
+      @supports not (offset-path: path("M0 0")) { .boot-dot { display: none; } }
+      .boot-label { margin-top: 22px; font-size: 13px; letter-spacing: .01em; background: linear-gradient(90deg, var(--b-t3) 0 35%, var(--b-tx) 50%, var(--b-t3) 65% 100%); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: boot-shine 2.2s linear infinite; }
+      .boot-bar { margin-top: 14px; width: 132px; height: 2px; border-radius: 2px; background: var(--b-line); overflow: hidden; }
+      .boot-bar i { display: block; width: 42%; height: 100%; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--b-v), var(--b-g), transparent); animation: boot-slide 1.5s cubic-bezier(.5,.1,.4,.9) infinite; }
+      .boot-late { animation: boot-late .3s ease .18s both; }
+      @keyframes boot-in { from { opacity: 0; transform: translateY(10px) scale(.97); } }
+      @keyframes boot-late { from { opacity: 0; } }
+      @keyframes boot-spin { to { transform: rotate(360deg); } }
+      @keyframes boot-breathe { 50% { transform: scale(1.06); box-shadow: 0 16px 56px rgb(124 92 255 / .7), inset 0 1px 0 rgb(255 255 255 / .4); } }
+      @keyframes boot-drift { to { transform: translate(7vmax, 5vmax) scale(1.12); } }
+      @keyframes boot-pan { to { background-position: 44px 44px; } }
+      @keyframes boot-draw { 0% { stroke-dashoffset: 1; } 68%, 100% { stroke-dashoffset: 0; } }
+      @keyframes boot-ride { 0% { offset-distance: 0%; } 68%, 100% { offset-distance: 100%; } }
+      @keyframes boot-wipe { 0% { transform: scaleX(0); } 68%, 100% { transform: scaleX(1); } }
+      @keyframes boot-fade { 0%, 86% { opacity: 1; } 100% { opacity: 0; } }
+      @keyframes boot-rise { 0%, 100% { transform: scaleY(.35); opacity: .1; } 45% { transform: scaleY(1); opacity: .26; } }
+      @keyframes boot-shine { from { background-position: 110% 0; } to { background-position: -110% 0; } }
+      @keyframes boot-slide { from { transform: translateX(-110%); } to { transform: translateX(250%); } }
+      @media (prefers-reduced-motion: reduce) {
+        .boot *, .boot { animation: none !important; }
+        .boot-line { stroke-dashoffset: 0; } .boot-dot { display: none; } .boot-label { color: var(--b-t3); background: none; }
+      }
+    </style>
     <title>TradeX - Trading Journal Platform</title>
     <script>
       if (localStorage.theme === 'light') {
@@ -19,7 +64,31 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+<div class="boot" role="status" aria-live="polite">
+  <div class="boot-aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="boot-grid" aria-hidden="true"></div>
+  <div class="boot-core">
+    <div class="boot-mark" aria-hidden="true"><span class="boot-ring"></span><span class="boot-ring boot-ring2"></span><span class="boot-tile">X</span></div>
+    <div class="boot-name">TradeX</div>
+    <svg class="boot-chart" viewBox="0 0 240 72" aria-hidden="true">
+      <defs>
+        <linearGradient id="boot-g" x1="0" x2="1"><stop offset="0" stop-color="#8f7bff"/><stop offset="1" stop-color="#34e2a0"/></linearGradient>
+        <linearGradient id="boot-f" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#34e2a0" stop-opacity=".3"/><stop offset="1" stop-color="#34e2a0" stop-opacity="0"/></linearGradient>
+        <clipPath id="boot-c"><rect class="boot-clip" x="0" y="0" width="240" height="72"/></clipPath>
+      </defs>
+      <g class="boot-bars"><rect x="8" y="58" width="9" height="14" rx="2.5" style="animation-delay:0.00s"/><rect x="27" y="52" width="9" height="20" rx="2.5" style="animation-delay:0.09s"/><rect x="46" y="56" width="9" height="16" rx="2.5" style="animation-delay:0.18s"/><rect x="65" y="46" width="9" height="26" rx="2.5" style="animation-delay:0.27s"/><rect x="84" y="50" width="9" height="22" rx="2.5" style="animation-delay:0.36s"/><rect x="103" y="38" width="9" height="34" rx="2.5" style="animation-delay:0.45s"/><rect x="122" y="44" width="9" height="28" rx="2.5" style="animation-delay:0.54s"/><rect x="141" y="32" width="9" height="40" rx="2.5" style="animation-delay:0.63s"/><rect x="160" y="36" width="9" height="36" rx="2.5" style="animation-delay:0.72s"/><rect x="179" y="24" width="9" height="48" rx="2.5" style="animation-delay:0.81s"/><rect x="198" y="28" width="9" height="44" rx="2.5" style="animation-delay:0.90s"/><rect x="217" y="16" width="9" height="56" rx="2.5" style="animation-delay:0.99s"/></g>
+      <g class="boot-run">
+        <path class="boot-area" clip-path="url(#boot-c)" fill="url(#boot-f)" d="M4 58 C 22 57, 30 40, 46 44 S 70 60, 86 46 S 108 22, 124 30 S 146 44, 162 28 S 196 6, 236 10 L236 72 L4 72 Z"/>
+        <path id="boot-p" class="boot-line" pathLength="1" d="M4 58 C 22 57, 30 40, 46 44 S 70 60, 86 46 S 108 22, 124 30 S 146 44, 162 28 S 196 6, 236 10"/>
+        <circle class="boot-dot" r="3.6"/>
+      </g>
+    </svg>
+    <div class="boot-label">Loading TradeX</div>
+    <div class="boot-bar" aria-hidden="true"><i></i></div>
+  </div>
+</div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
