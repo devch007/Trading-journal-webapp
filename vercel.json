@@ -7,10 +7,6 @@
   ],
   "rewrites": [
     {
-      "source": "/api/indianapi/(.*)",
-      "destination": "https://dev.indianapi.in/$1"
-    },
-    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

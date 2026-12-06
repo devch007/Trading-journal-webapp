@@ -20,7 +20,7 @@ const GoogleIcon = () => (
 const MODES = [['in', 'Sign in'], ['up', 'Create account']] as const;
 
 export function Login() {
-  const { signInWithGoogle, signInWithEmail, signUpWithEmail, user, loading: authLoading } = useAuth();
+  const { signInWithGoogle, signInWithEmail, signUpWithEmail, sendPasswordReset, passwordRecovery, user, loading: authLoading } = useAuth();
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -29,6 +29,7 @@ export function Login() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSendingReset, setIsSendingReset] = useState(false);
   const navigate = useNavigate();
 
   // This page sits outside the app layout, so it applies the saved theme itself (dark unless light was chosen)
@@ -41,9 +42,10 @@ export function Login() {
 
   useEffect(() => {
     if (user && !authLoading) {
-      navigate('/dashboard');
+      // A reset link that landed here still has to set a new password first
+      navigate(passwordRecovery ? '/reset-password' : '/dashboard');
     }
-  }, [user, authLoading, navigate]);
+  }, [user, authLoading, passwordRecovery, navigate]);
 
   const fail = (message: string) => { setError(message); play('error'); };
 
@@ -78,6 +80,40 @@ export function Login() {
     } catch (err: any) {
       fail(err.message || 'Google sign-in could not be completed.');
       setIsSubmitting(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    if (isSendingReset) return;
+    setNotice('');
+    const address = email.trim();
+    if (!address) {
+      fail('Enter your email above, then choose Forgot password.');
+      return;
+    }
+    if (!/^\S+@\S+\.\S+$/.test(address)) {
+      fail('That email does not look right. Check it and try again.');
+      return;
+    }
+    setError('');
+    setIsSendingReset(true);
+    try {
+      await sendPasswordReset(address);
+      // Same message whether or not the account exists, so this cannot be used to look up who has an account
+      setNotice('If an account exists for that email, a reset link is on its way.');
+      play('success');
+    } catch (err: any) {
+      const status = err?.status;
+      const text = String(err?.message || '');
+      if (status === 429 || /rate limit|security purposes|too many/i.test(text)) {
+        fail('Too many reset requests. Wait a minute, then try again.');
+      } else if (!status || /fetch|network/i.test(text)) {
+        fail('Could not reach the server. Check your connection and try again.');
+      } else {
+        fail('The reset email could not be sent. Try again in a moment.');
+      }
+    } finally {
+      setIsSendingReset(false);
     }
   };
 
@@ -152,8 +188,8 @@ export function Login() {
                       <input type="checkbox" checked={rememberMe} onChange={e => setRememberMe(e.target.checked)} className="w-3.5 h-3.5" style={{ accentColor: 'var(--i-up)' }} />
                       <span>Keep me signed in</span>
                     </label>
-                    <button type="button" onClick={() => { setError(''); setNotice('Password reset by email is not available yet. If you signed up with Google, use Continue with Google.'); }} className="ink-t2 cursor-pointer underline-offset-4 hover:underline">
-                      Forgot password?
+                    <button type="button" onClick={handleForgotPassword} disabled={isSendingReset} className="ink-t2 cursor-pointer underline-offset-4 hover:underline disabled:opacity-60 disabled:cursor-default">
+                      {isSendingReset ? 'Sending link' : 'Forgot password?'}
                     </button>
                   </div>
                 )}

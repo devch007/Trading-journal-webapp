@@ -58,6 +58,32 @@ export async function askCoach(opts: {
   return text.trim();
 }
 
+/**
+ * The same request as askCoach, but text is handed to `onText` as it is written.
+ * Resolves with the full reply once the answer is complete.
+ */
+export async function streamCoach(opts: { system: string; messages: CoachMessage[]; maxTokens?: number }, onText: (delta: string) => void): Promise<string> {
+  const stream = (await getClient()).beta.messages.stream({
+    model: COACH_MODEL,
+    max_tokens: opts.maxTokens ?? 4000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    system: [{ type: 'text', text: opts.system, cache_control: { type: 'ephemeral' } }],
+    messages: opts.messages,
+    output_config: { effort: 'low' },
+  });
+  stream.on('text', delta => onText(delta));
+  const message = await stream.finalMessage();
+  if (message.stop_reason === 'refusal') {
+    throw new CoachRefusal('The coach declined to answer this one.');
+  }
+  let text = '';
+  for (const block of message.content) {
+    if (block.type === 'text') text += block.text;
+  }
+  return text.trim();
+}
+
 /** A short message that is safe to show the user for a failure. Never includes the key. */
 export function coachErrorMessage(err: unknown): { status: number; message: string } {
   if (err instanceof CoachRefusal) return { status: 422, message: err.message };

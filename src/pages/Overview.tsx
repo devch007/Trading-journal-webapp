@@ -19,7 +19,9 @@ import { Card, Nothing, Cols, HBars, Donut, Key, Kpi } from "../components/futur
 import { EASE, money, tone, Rise, CountUp, Seg, grad } from "../components/futures/ui";
 import { useCoach } from "../hooks/useCoach";
 import { CoachPanel } from "../components/coach/CoachPanel";
-import { Orb, DEFAULT_ASKS } from "../components/coach/CoachChat";
+import { Orb, DEFAULT_ASKS, Answer } from "../components/coach/CoachChat";
+import { parseAnswer } from "../components/coach/CoachBlocks";
+import { useDailyReview } from "../hooks/useDailyReview";
 import { findInsights } from "../lib/coachContext";
 
 type Source = "all" | "cfd" | "futures";
@@ -37,8 +39,8 @@ interface Row { id: string; at: Date; pnl: number; symbol: string; long: boolean
 export function Overview() {
   const navigate = useNavigate();
   const { user, userProfile } = useAuth() as any;
-  const { trades: cfd, addTrade } = useTrades();
-  const { trades: fut, dailyJournals } = useFuturesTrades();
+  const { trades: cfd, addTrade, loading: cfdLoading } = useTrades();
+  const { trades: fut, dailyJournals, loading: futLoading } = useFuturesTrades();
   const { accounts: cfdAccounts, selectedAccount } = useAccountContext();
   const { accounts: futAccounts } = useFuturesAccounts();
   const violations = useRuleViolations(selectedAccount, cfd);
@@ -119,10 +121,12 @@ export function Overview() {
 
   const coachData = useMemo(() => ({ cfd, fut, journals: dailyJournals, cfdAccounts, futAccounts, name }), [cfd, fut, dailyJournals, cfdAccounts, futAccounts, name]);
   const coach = useCoach(coachData);
+  const review = useDailyReview(coachData, coach.rows, !cfdLoading && !futLoading);
   const insights = useMemo(() => { const ids = new Set(rows.map(t => t.id)); return findInsights(coach.rows.filter(t => ids.has(t.id))); }, [rows, coach.rows]);
   const asks = useMemo(() => [...insights.slice(0, 2).map(i => i.ask), ...DEFAULT_ASKS].slice(0, 4), [insights]);
   const askCoach = (q?: string) => { setCoachOpen(true); if (q && q.trim()) { coach.send(q); setAsk(""); } };
-  const lastAnswer = [...coach.messages].reverse().find(m => m.role === "ai" && !m.error);
+  const lastAnswer = [...coach.messages].reverse().find(m => m.role === "ai" && !m.error && !m.streaming);
+  const lastText = lastAnswer ? parseAnswer(lastAnswer.content).filter(p => p.t === "md").map(p => (p as { text: string }).text).join(" ").replace(/[*#`]/g, "") : "";
   const lead = insights.find(i => i.tone === "warn") || insights[0];
 
   const weekdays = useMemo(() => WEEKDAYS.map((label, i) => { const l = rows.filter(t => (t.at.getDay() + 6) % 7 === i); return { label, tip: `${label} · ${l.length} trade${l.length === 1 ? "" : "s"}`, value: l.reduce((a, t) => a + t.pnl, 0) }; }), [rows]);
@@ -221,6 +225,27 @@ export function Overview() {
                 </div>
               </div>
 
+              {/* The coach's review of the last trading day */}
+              {(review.day || review.tradedToday) && (
+                <Rise i={3} className="ink-card p-5 sm:p-6">
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <Orb size={26} live={review.busy} />
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-[15px] leading-tight">Daily review</h3>
+                      <p className="text-[11.5px] ink-t3 mt-0.5">{review.busy ? "Writing it now" : review.label ? `${review.label}${review.isToday ? ", so far" : ""}` : "Written by your coach after each trading day"}</p>
+                    </div>
+                    {review.tradedToday && !review.isToday && <button className="ink-btn-ghost ink-btn-sm" disabled={review.busy} onClick={review.reviewToday}>Review today so far</button>}
+                    {review.isToday && <button className="ink-btn-ghost ink-btn-sm" disabled={review.busy} onClick={review.showLast}>Last full day</button>}
+                  </div>
+                  <div className="mt-4 text-[13.5px] leading-relaxed ink-t2">
+                    {review.busy ? <div className="space-y-2.5"><div className="ink-skel h-14" /><div className="ink-skel h-4 w-4/5" /><div className="ink-skel h-4 w-3/5" /></div>
+                      : review.error ? <div className="flex items-center gap-3 flex-wrap"><span style={{ color: "var(--i-warn)" }}>{review.error}</span><button className="ink-btn-ghost ink-btn-sm" onClick={review.retry}>Try again</button></div>
+                      : review.text ? <Answer text={review.text} onPick={q => askCoach(q)} live busy={coach.busy} />
+                      : <span className="ink-t3">Your first review appears here the day after you trade.</span>}
+                  </div>
+                </Rise>
+              )}
+
               {/* What stands out + coach */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                 <Card i={3} className="lg:col-span-2" title="What stands out" right={insights.length ? "Tap one to ask the coach" : undefined}>
@@ -245,7 +270,7 @@ export function Overview() {
                     <div className="min-w-0"><h3 className="text-[15px] leading-tight">Coach</h3><p className="text-[11.5px] ink-t3 mt-0.5">Knows all {coach.rows.length} of your trades</p></div>
                   </div>
                   <p className="text-[13.5px] ink-t2 leading-relaxed mt-4 flex-1">
-                    {lastAnswer ? <><span className="ink-label block mb-1.5">Last answer</span>{lastAnswer.content.replace(/[*#`]/g, "").slice(0, 190)}{lastAnswer.content.length > 190 ? "…" : ""}</>
+                    {lastAnswer ? <><span className="ink-label block mb-1.5">Last answer</span>{lastText.slice(0, 190)}{lastText.length > 190 ? "…" : ""}</>
                       : lead ? <><span style={{ color: "var(--i-tx)", fontWeight: 500 }}>{lead.label}: {lead.value}.</span> {lead.detail} <span className="ink-t3 block mt-2">Ask me why, or anything else about your trading.</span></>
                       : "Ask me anything about your trades, your habits or your accounts."}
                   </p>

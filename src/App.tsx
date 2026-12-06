@@ -22,6 +22,7 @@ const AIEngine = lazy(() => import('./pages/Coach').then(m => ({ default: m.Coac
 const Profile = lazy(() => import('./pages/Profile').then(m => ({ default: m.Profile })));
 const Settings = lazy(() => import('./pages/Settings').then(m => ({ default: m.Settings })));
 const Goals = lazy(() => import('./pages/Goals').then(m => ({ default: m.Goals })));
+const ResetPassword = lazy(() => import('./pages/ResetPassword').then(m => ({ default: m.ResetPassword })));
 const Login = lazy(() => import('./pages/Login').then(m => ({ default: m.Login })));
 const Onboarding = lazy(() => import('./pages/Onboarding').then(m => ({ default: m.Onboarding })));
 
@@ -43,7 +44,7 @@ function PageLoadingFallback() {
 }
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { user, userProfile, loading } = useAuth();
+  const { user, userProfile, loading, passwordRecovery } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -52,6 +53,11 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
   if (!user) {
     return <Navigate to="/login" replace />;
+  }
+
+  // Arrived from a password reset email: set the new password before anything else
+  if (passwordRecovery) {
+    return <Navigate to="/reset-password" replace />;
   }
 
   if (userProfile && !userProfile.onboardingCompleted && location.pathname !== '/onboarding') {
@@ -75,6 +81,7 @@ export default function App() {
               <Suspense fallback={<PageLoadingFallback />}>
                 <Routes>
                   <Route path="/login" element={<Login />} />
+                  <Route path="/reset-password" element={<ResetPassword />} />
                   <Route path="/onboarding" element={<ProtectedRoute><Onboarding /></ProtectedRoute>} />
                   <Route path="/" element={<ProtectedRoute><Layout /></ProtectedRoute>}>
                     <Route index element={<Navigate to="/dashboard" replace />} />

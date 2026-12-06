@@ -2,13 +2,14 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 import { Link } from 'react-router-dom';
 import {
-  SlidersHorizontal, BarChart2, Globe, Mail, Bell, ScanLine, Keyboard, Database,
-  Check, Send, Loader2, Eye, EyeOff, Download, RotateCcw, LogOut, Trash2, User,
+  SlidersHorizontal, Mail, ScanLine, Keyboard, Database,
+  Check, Send, Loader2, Eye, EyeOff, Download, LogOut, Trash2, ChevronRight,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useAccountContext } from '../contexts/AccountContext';
 import { supabase } from '../lib/supabase';
 import { useTrades } from '../hooks/useTrades';
+import { useFuturesTrades } from '../hooks/useFuturesTrades';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { PageHeader, Modal, Toggle, Seg, Rise, EASE } from '../components/futures/ui';
 import { play, soundEnabled, setSoundEnabled } from '../lib/sound';
@@ -46,6 +47,19 @@ function Pick({ label, value, onChange, options }: { label: string; value: strin
         {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
     </div>
+  );
+}
+
+/** A row that opens another page */
+function LinkRow({ to, label, hint }: { to: string; label: string; hint: string }) {
+  return (
+    <Link to={to} className="ink-row flex items-center justify-between gap-3 py-4 border-t first:border-t-0 -mx-2 px-2 rounded-[10px]" style={{ borderColor: 'var(--i-line)' }}>
+      <span className="min-w-0">
+        <span className="block text-[13px]" style={{ color: 'var(--i-tx)', fontWeight: 500 }}>{label}</span>
+        <span className="block text-[12px] ink-t3 mt-0.5">{hint}</span>
+      </span>
+      <ChevronRight className="w-4 h-4 shrink-0 ink-t3" />
+    </Link>
   );
 }
 
@@ -92,35 +106,11 @@ function KeyField({ label, hint, placeholder, read, write, onSaved }: { label: s
   );
 }
 
-// ─── Preferences ─────────────────────────────────────────────────────────────
-
-const PREFS_KEY = 'app_preferences';
-
-const DEFAULT_PREFS = {
-  theme: 'dark',
-  defaultCurrency: 'USD',
-  dateFormat: 'MM/DD/YYYY',
-  timezone: 'auto',
-  defaultRR: '2',
-  lotSizeDisplay: 'lots',
-  chartStyle: 'area',
-  equityPeriod: 'ALL',
-  showPnlOnDash: true,
-  compactMode: false,
-  animationsEnabled: true,
-  confirmBeforeDelete: true,
-  journalReminder: true,
-  weeklyReport: true,
-  breakoutAlerts: false,
-  sessionAlerts: true,
-};
+// ─── Sections ────────────────────────────────────────────────────────────────
 
 const SECTIONS = [
   ['general', 'General', SlidersHorizontal],
-  ['trading', 'Trading', BarChart2],
-  ['region', 'Region', Globe],
   ['email', 'Email', Mail],
-  ['alerts', 'Alerts', Bell],
   ['ai', 'Screenshots', ScanLine],
   ['keys', 'Shortcuts', Keyboard],
   ['data', 'Data', Database],
@@ -132,8 +122,9 @@ const MOD = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigato
 
 const SHORTCUTS: { action: string; keys: string[] }[] = [
   { action: 'Search and jump anywhere', keys: [MOD, 'K'] },
-  { action: 'Log a trade', keys: ['N'] },
+  { action: 'Log a trade, from Overview, CFD trades or Futures', keys: ['N'] },
   { action: 'Collapse the sidebar', keys: ['['] },
+  { action: 'Collapse the sidebar, even while typing', keys: [MOD, 'B'] },
   { action: 'Overview', keys: ['1'] },
   { action: 'CFD trades', keys: ['2'] },
   { action: 'Coach', keys: ['3'] },
@@ -147,15 +138,9 @@ export function Settings() {
   const { user, logout } = useAuth();
   const { accounts } = useAccountContext();
   const { trades: allTrades } = useTrades();
+  const { trades: futuresTrades, dailyJournals } = useFuturesTrades();
 
   const [section, setSection] = useState<SectionId>('general');
-
-  const [prefs, setPrefs] = useState<Record<string, any>>(() => {
-    try {
-      const saved = localStorage.getItem(PREFS_KEY);
-      return saved ? { ...DEFAULT_PREFS, ...JSON.parse(saved) } : DEFAULT_PREFS;
-    } catch { return DEFAULT_PREFS; }
-  });
 
   const [savedAnim, setSavedAnim] = useState(false);
   const flashSaved = () => {
@@ -176,7 +161,6 @@ export function Settings() {
     document.documentElement.classList.toggle('dark', next === 'dark');
     document.documentElement.classList.toggle('light', next !== 'dark');
     setThemeKey(k => k + 1);
-    update('theme', next);
   };
 
   // Sounds: shared with the speaker button in the sidebar
@@ -197,6 +181,7 @@ export function Settings() {
     ai_insights_enabled: true,
   });
 
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [isSendingTest, setIsSendingTest] = useState(false);
   const [testCooldown, setTestCooldown] = useState(0);
   const [testStatusMsg, setTestStatusMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
@@ -239,23 +224,23 @@ export function Settings() {
   }, [testCooldown]);
 
   const updateEmailSetting = async (key: string, val: any) => {
+    const before = emailSettings;
     const updated = { ...emailSettings, [key]: val };
     setEmailSettings(updated);
-    flashSaved();
-
-    if (user?.id) {
-      try {
-        await supabase.from('user_notification_settings').upsert(
-          {
-            user_id: user.id,
-            ...updated,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'user_id' }
-        );
-      } catch (err) {
-        console.error('Failed saving notification settings to Supabase:', err);
-      }
+    if (!user?.id) return;
+    setEmailError(null);
+    try {
+      const { error } = await supabase.from('user_notification_settings').upsert(
+        { user_id: user.id, ...updated, updated_at: new Date().toISOString() },
+        { onConflict: 'user_id' }
+      );
+      if (error) throw error;
+      flashSaved();
+    } catch (err: any) {
+      console.error('Failed saving notification settings to Supabase:', err);
+      setEmailSettings(before);
+      setEmailError(err?.message ? `Not saved: ${err.message}` : 'That change could not be saved.');
+      play('error');
     }
   };
 
@@ -353,39 +338,45 @@ export function Settings() {
     }
   };
 
-  const update = (key: string, val: any) => {
-    setPrefs(prev => {
-      const updated = { ...prev, [key]: val };
-      localStorage.setItem(PREFS_KEY, JSON.stringify(updated));
-      return updated;
-    });
-    flashSaved();
-  };
-
   const accountSummary = useMemo(() => {
     const active = accounts?.filter(a => a.status === 'ACTIVE') ?? [];
     const totalCapital = active.reduce((s, a) => s + (a.currentEquity ?? a.initialCapital ?? 0), 0);
     return { activeCount: active.length, totalCapital };
   }, [accounts]);
 
+  // Export: every trade and journal entry this page can load, as one JSON file
+  const exportCount = (allTrades?.length ?? 0) + (futuresTrades?.length ?? 0);
   const handleExportData = () => {
     const data = {
       exportedAt: new Date().toISOString(),
       user: user?.email,
-      preferences: prefs,
+      accounts: accounts ?? [],
+      cfdTrades: allTrades ?? [],
+      futuresTrades: futuresTrades ?? [],
+      futuresDailyJournals: dailyJournals ?? [],
     };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url; a.download = `tradex_settings_${new Date().toISOString().slice(0, 10)}.json`;
+    a.href = url; a.download = `tradex_export_${new Date().toISOString().slice(0, 10)}.json`;
     a.click(); URL.revokeObjectURL(url);
     play('success');
   };
 
-  const handleResetPrefs = () => {
-    setPrefs(DEFAULT_PREFS);
-    localStorage.removeItem(PREFS_KEY);
-    flashSaved();
+  // Coach chat: kept in this browser only (see useCoach)
+  const chatKey = `tradex_coach_chat_${user?.id || 'anon'}`;
+  const countChat = () => {
+    try { const m = JSON.parse(localStorage.getItem(chatKey) || '[]'); return Array.isArray(m) ? m.length : 0; } catch { return 0; }
+  };
+  const [chatCount, setChatCount] = useState(countChat);
+  const [chatConfirm, setChatConfirm] = useState(false);
+  useEffect(() => { setChatCount(countChat()); setChatConfirm(false); }, [chatKey]);
+  const clearChat = () => {
+    if (!chatConfirm) { setChatConfirm(true); return; }
+    try { localStorage.removeItem(chatKey); } catch {}
+    setChatCount(countChat());
+    setChatConfirm(false);
+    play('success');
   };
 
   // Delete all trades
@@ -398,8 +389,11 @@ export function Settings() {
     setDeleting(true);
     setDeleteError(null);
     try {
-      const { error } = await supabase.from('trades').delete().eq('user_id', user.id);
+      // The trades table is keyed on "userId"; older databases used user_id
+      let { error } = await supabase.from('trades').delete().eq('userId', user.id);
+      if (error) ({ error } = await supabase.from('trades').delete().eq('user_id', user.id));
       if (error) throw error;
+      try { localStorage.removeItem(`tradex_trades_cache_${user.id}`); } catch {}
       play('success');
       window.location.reload();
     } catch (err: any) {
@@ -413,6 +407,7 @@ export function Settings() {
 
   const body: Record<SectionId, React.ReactNode> = {
     general: (
+      <>
       <Section title="General" sub="How TradeX looks and sounds on this device.">
         <Row label="Theme" hint="Dark is black with bright text. Light is for daylight.">
           <Seg value={dark ? 'dark' : 'light'} onChange={setTheme} options={[['dark', 'Dark'], ['light', 'Light']] as const} />
@@ -420,72 +415,21 @@ export function Settings() {
         <Row label="Sounds" hint="Quiet taps and chimes when you press, save or get a reply.">
           <Toggle on={sound} onChange={v => { setSound(v); setSoundEnabled(v); }} label="Sounds" />
         </Row>
-        <Row label="Compact mode" hint="Tighter spacing to fit more on screen.">
-          <Toggle on={!!prefs.compactMode} onChange={v => update('compactMode', v)} label="Compact mode" />
-        </Row>
-        <Row label="Animations" hint="Small transitions as things appear and move.">
-          <Toggle on={!!prefs.animationsEnabled} onChange={v => update('animationsEnabled', v)} label="Animations" />
-        </Row>
-        <Row label="Profile" hint="Your name, contact details and default risk.">
-          <Link to="/profile" className="ink-btn-ghost"><User className="w-3.5 h-3.5" />Open profile</Link>
-        </Row>
       </Section>
-    ),
-
-    trading: (
-      <Section title="Trading" sub="Defaults for logging trades and reading your results.">
-        <Row stack label="Currency" hint="The currency your results are shown in.">
-          <Pick label="Currency" value={prefs.defaultCurrency} onChange={v => update('defaultCurrency', v)} options={[
-            ['USD', 'USD · US dollar'], ['EUR', 'EUR · Euro'], ['GBP', 'GBP · British pound'], ['INR', 'INR · Indian rupee'], ['JPY', 'JPY · Japanese yen'],
-          ]} />
-        </Row>
-        <Row stack label="Default risk to reward" hint="Filled in for you when you log a trade.">
-          <Seg value={String(prefs.defaultRR)} onChange={v => update('defaultRR', v)} options={[['1', '1:1'], ['1.5', '1:1.5'], ['2', '1:2'], ['3', '1:3']] as const} />
-        </Row>
-        <Row stack label="Position size" hint="Show size in lots (1.00) or units (100,000).">
-          <Seg value={String(prefs.lotSizeDisplay)} onChange={v => update('lotSizeDisplay', v)} options={[['lots', 'Lots'], ['units', 'Units']] as const} />
-        </Row>
-        <Row stack label="Equity chart style" hint="How the equity curve is drawn.">
-          <Seg value={String(prefs.chartStyle)} onChange={v => update('chartStyle', v)} options={[['area', 'Area'], ['line', 'Line'], ['bar', 'Bars']] as const} />
-        </Row>
-        <Row stack label="Equity chart period" hint="The range the equity chart opens on.">
-          <Seg value={String(prefs.equityPeriod)} onChange={v => update('equityPeriod', v)} options={[['1D', 'Day'], ['1W', 'Week'], ['1M', 'Month'], ['ALL', 'All']] as const} />
-        </Row>
-        <Row label="Show P&L on the overview" hint="Turn off to hide money figures at a glance.">
-          <Toggle on={!!prefs.showPnlOnDash} onChange={v => update('showPnlOnDash', v)} label="Show P&L on the overview" />
-        </Row>
-        <Row label="Confirm before deleting" hint="Ask first whenever you delete a trade.">
-          <Toggle on={!!prefs.confirmBeforeDelete} onChange={v => update('confirmBeforeDelete', v)} label="Confirm before deleting" />
-        </Row>
+      <Section title="More">
+        <LinkRow to="/profile" label="Profile" hint="Your name, contact details and default risk." />
+        <LinkRow to="/rules" label="Trading rules" hint="The rules you trade by." />
+        <LinkRow to="/report" label="Weekly report" hint="How your week went." />
       </Section>
-    ),
-
-    region: (
-      <Section title="Region" sub="Time and date conventions.">
-        <Row stack label="Time zone" hint="Used to tag sessions and show dates.">
-          <Pick label="Time zone" value={prefs.timezone} onChange={v => update('timezone', v)} options={[
-            ['auto', 'Detect automatically'], ['UTC', 'UTC'], ['America/New_York', 'New York'], ['Europe/London', 'London'], ['Asia/Tokyo', 'Tokyo'], ['Asia/Kolkata', 'India'],
-          ]} />
-        </Row>
-        <Row stack label="Date format" hint="How dates are written across the app.">
-          <Pick label="Date format" value={prefs.dateFormat} onChange={v => update('dateFormat', v)} options={[
-            ['MM/DD/YYYY', 'MM/DD/YYYY'], ['DD/MM/YYYY', 'DD/MM/YYYY'], ['YYYY-MM-DD', 'YYYY-MM-DD'],
-          ]} />
-        </Row>
-      </Section>
+      </>
     ),
 
     email: (
       <Section title="Email" sub={<>Summaries are sent to <span className="ink-mono" style={{ color: 'var(--i-tx-2)' }}>{user?.email || 'no email on file'}</span>.</>}>
-        <Row label="Daily summary" hint="An evening email with your P&L, stats and coach notes.">
+        <Row label="Daily summary" hint="One email a day with your P&L, stats and coach notes. It goes out at 15:30 UTC, which is 9:00 pm in India.">
           <Toggle on={emailSettings.daily_summary_enabled} onChange={v => updateEmailSetting('daily_summary_enabled', v)} label="Daily summary" />
         </Row>
-        <Row stack label="Send at" hint="The local time your daily summary goes out.">
-          <Pick label="Send at" value={emailSettings.daily_summary_time} onChange={v => updateEmailSetting('daily_summary_time', v)} options={[
-            ['18:00', '6:00 pm'], ['19:00', '7:00 pm'], ['20:00', '8:00 pm'], ['21:00', '9:00 pm'], ['22:00', '10:00 pm'], ['23:00', '11:00 pm'],
-          ]} />
-        </Row>
-        <Row stack label="Summary time zone" hint="Decides which trades count as today and when the email is sent.">
+        <Row stack label="Summary time zone" hint="Decides which trades count as today.">
           <Pick label="Summary time zone" value={emailSettings.timezone} onChange={v => updateEmailSetting('timezone', v)} options={[
             ['Asia/Kolkata', 'Kolkata (IST)'],
             ['UTC', 'UTC'],
@@ -500,15 +444,6 @@ export function Settings() {
             ['Australia/Sydney', 'Sydney (AET)'],
           ]} />
         </Row>
-        <Row label="Weekly review" hint="A recap of your week, sent on Sundays.">
-          <Toggle on={emailSettings.weekly_summary_enabled} onChange={v => updateEmailSetting('weekly_summary_enabled', v)} label="Weekly review" />
-        </Row>
-        <Row label="Monthly review" hint="Your equity curve and setup breakdown for the month.">
-          <Toggle on={emailSettings.monthly_summary_enabled} onChange={v => updateEmailSetting('monthly_summary_enabled', v)} label="Monthly review" />
-        </Row>
-        <Row label="Coach notes in summaries" hint="Include what the coach noticed and what to work on.">
-          <Toggle on={emailSettings.ai_insights_enabled} onChange={v => updateEmailSetting('ai_insights_enabled', v)} label="Coach notes in summaries" />
-        </Row>
         <Row stack label="Test email" hint="Send today's summary to yourself now to see how it looks.">
           <button onClick={handleSendTestEmail} disabled={testBusy} className="ink-btn max-sm:w-full">
             {isSendingTest ? <><Loader2 className="w-3.5 h-3.5 animate-spin" />Sending</>
@@ -516,6 +451,7 @@ export function Settings() {
               : <><Send className="w-3.5 h-3.5" />Send test email</>}
           </button>
         </Row>
+        {emailError && <div className="ink-well px-3.5 py-2.5 text-[12.5px] mb-2" style={{ color: 'var(--i-down)' }} role="alert">{emailError}</div>}
         <AnimatePresence>
           {testStatusMsg && (
             <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.25, ease: EASE }} className="overflow-hidden" role="status">
@@ -526,22 +462,8 @@ export function Settings() {
       </Section>
     ),
 
-    alerts: (
-      <Section title="Alerts" sub="Reminders shown inside the app.">
-        <Row label="Daily review reminder" hint="An evening nudge to log and review your trades.">
-          <Toggle on={!!prefs.journalReminder} onChange={v => update('journalReminder', v)} label="Daily review reminder" />
-        </Row>
-        <Row label="Session opens" hint="Let you know when London and New York open.">
-          <Toggle on={!!prefs.sessionAlerts} onChange={v => update('sessionAlerts', v)} label="Session opens" />
-        </Row>
-        <Row label="Key level alerts" hint="Tell you when price reaches a level you are watching.">
-          <Toggle on={!!prefs.breakoutAlerts} onChange={v => update('breakoutAlerts', v)} label="Key level alerts" />
-        </Row>
-      </Section>
-    ),
-
     ai: (
-      <Section title="Screenshot reading" sub="When you import trades from a screenshot of your broker history, TradeX sends the image to an AI model using your own key. These keys are only for reading screenshots. The coach runs on the server and needs no key here.">
+      <Section title="Screenshot reading" sub="When you import trades from a screenshot of your broker history, TradeX sends the image to an AI model using your own key. The coach runs on the server and normally needs no key. If the server has no model of its own, it falls back to your Groq key.">
         <KeyField label="Groq key" hint="Tried first. Free keys are available at console.groq.com." placeholder="gsk_..." read={getAiApiKey} write={setAiApiKey} onSaved={flashSaved} />
         <KeyField label="Gemini key" hint="Used when there is no Groq key, or when Groq finds no trades. Get one at aistudio.google.com." placeholder="AIza..." read={getGeminiApiKey} write={setGeminiApiKey} onSaved={flashSaved} />
         <p className="text-[12px] ink-t4 pt-3 border-t" style={{ borderColor: 'var(--i-line)' }}>One key is enough. Keys stay in this browser and are not saved to your account.</p>
@@ -561,22 +483,22 @@ export function Settings() {
 
     data: (
       <>
-        <Section title="Data" sub="Back up or reset the preferences on this page.">
-          <Row label="Export preferences" hint="Download your settings as a JSON file.">
-            <button onClick={handleExportData} className="ink-btn-ghost"><Download className="w-3.5 h-3.5" />Export</button>
+        <Section title="Data" sub="Your trades live in your account. The coach chat lives in this browser.">
+          <Row label="Export my data" hint={exportCount ? `Download ${exportCount.toLocaleString()} trade${exportCount !== 1 ? 's' : ''}, your accounts and futures journal notes as one JSON file. Screenshots are not included.` : 'Nothing to export yet.'}>
+            <button onClick={handleExportData} disabled={!exportCount} className="ink-btn-ghost disabled:opacity-40 disabled:cursor-not-allowed"><Download className="w-3.5 h-3.5" />Export</button>
           </Row>
-          <Row label="Reset preferences" hint="Put every preference back to its default. Email settings and keys are kept.">
-            <button onClick={handleResetPrefs} className="ink-btn-ghost"><RotateCcw className="w-3.5 h-3.5" />Reset</button>
-          </Row>
-          <Row label="About TradeX" hint="Trading journal by DC Technologies.">
-            <span className="ink-chip ink-mono">v2.0.0</span>
+          <Row label="Clear coach chat on this device" hint={chatCount ? `${chatCount} message${chatCount !== 1 ? 's' : ''} saved in this browser. Your trades are not touched.` : 'No coach messages saved in this browser.'}>
+            <span className="flex items-center gap-2">
+              {chatConfirm && <button onClick={() => setChatConfirm(false)} className="ink-btn-ghost">Cancel</button>}
+              <button onClick={clearChat} disabled={!chatCount} className={`${chatConfirm ? 'ink-btn-danger' : 'ink-btn-ghost'} disabled:opacity-40 disabled:cursor-not-allowed`}>{chatConfirm ? 'Clear now' : 'Clear'}</button>
+            </span>
           </Row>
         </Section>
         <Section title="Account">
           <Row label="Sign out" hint="Log out of TradeX on this device.">
             <button onClick={() => logout()} className="ink-btn-ghost"><LogOut className="w-3.5 h-3.5" />Sign out</button>
           </Row>
-          <Row danger label="Delete all trades" hint="Permanently erase every trade in every account.">
+          <Row danger label="Delete all CFD trades" hint="Permanently erase every CFD trade in every account. Futures trades are kept.">
             <button onClick={() => { setDeleteText(''); setDeleteError(null); setDeleteOpen(true); }} className="ink-btn-danger"><Trash2 className="w-3.5 h-3.5" />Delete</button>
           </Row>
         </Section>
@@ -635,8 +557,8 @@ export function Settings() {
         <Modal
           open={deleteOpen}
           onClose={() => { if (!deleting) setDeleteOpen(false); }}
-          title="Delete all trades"
-          sub="This erases every trade in every account. It cannot be undone."
+          title="Delete all CFD trades"
+          sub="This erases every CFD trade in every account. Futures trades are kept. It cannot be undone."
           width={460}
           footer={<>
             <button className="ink-btn-ghost" onClick={() => setDeleteOpen(false)} disabled={deleting}>Cancel</button>

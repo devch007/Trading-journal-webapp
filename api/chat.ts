@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { askCoach, claudeConfigured, coachErrorMessage, type CoachMessage } from './lib/claude.js';
+import { askCoach, streamCoach, claudeConfigured, coachErrorMessage, type CoachMessage } from './lib/claude.js';
 import { authenticateUserFromHeader } from './lib/supabaseServer.js';
 
 export const config = { maxDuration: 60 };
@@ -28,7 +28,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const { messages, userKey, provider } = req.body;
+    const { messages, userKey, stream } = req.body;
 
     if (!messages || !Array.isArray(messages)) {
       return res.status(400).json({ error: 'Messages array is required.' });
@@ -54,6 +54,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       while (turns.length && turns[0].role !== 'user') turns.shift();
       if (!turns.length) {
         return res.status(400).json({ error: 'A user message is required.' });
+      }
+
+      if (stream === true) {
+        // Server-sent events: {t: text} as it is written, then {done} or {error}.
+        // Headers go out with the first piece of text, so a failure before that is still a normal JSON error.
+        let started = false;
+        const event = (data: unknown) => res.write(`data: ${JSON.stringify(data)}\n\n`);
+        const start = () => {
+          if (started) return;
+          started = true;
+          res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no', Connection: 'keep-alive' });
+        };
+        try {
+          const reply = await streamCoach({ system: system || 'You are a trading coach.', messages: turns }, delta => { start(); event({ t: delta }); });
+          if (!started) {
+            if (reply) return res.status(200).json({ success: true, reply, provider: 'claude' });
+            return res.status(502).json({ error: 'The coach returned an empty answer. Try again.' });
+          }
+          event({ done: true });
+          return res.end();
+        } catch (err) {
+          console.error('Claude coach stream error:', err);
+          const { status, message } = coachErrorMessage(err);
+          if (!started) return res.status(status).json({ error: message });
+          event({ error: message });
+          return res.end();
+        }
       }
 
       try {

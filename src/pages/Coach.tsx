@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { MotionConfig } from 'motion/react';
 import { Menu } from 'lucide-react';
 import '../styles/ink.css';
@@ -20,8 +21,8 @@ const TONE = { good: 'var(--i-up)', warn: 'var(--i-warn)', info: 'var(--i-tx-4)'
 /** The coach on its own page: the conversation, with what it has noticed alongside */
 export function Coach() {
   const { user, userProfile } = useAuth() as any;
-  const { trades: cfd } = useTrades();
-  const { trades: fut, dailyJournals } = useFuturesTrades();
+  const { trades: cfd, loading: cfdLoading } = useTrades();
+  const { trades: fut, dailyJournals, loading: futLoading } = useFuturesTrades();
   const { accounts: cfdAccounts } = useAccountContext();
   const { accounts: futAccounts } = useFuturesAccounts();
   const name = (userProfile?.displayName || userProfile?.fullName || user?.email?.split('@')[0] || 'trader').split(' ')[0];
@@ -29,6 +30,17 @@ export function Coach() {
   const [deep, setDeep] = useState(() => localStorage.getItem('tradex_coach_depth') === 'deep');
   const [range, setRange] = useState<'7' | '30' | 'all'>('all');
   const coach = useCoach(data, { deep });
+  // A question handed over from another page (/ai-engine?ask=...) is sent once the journal has loaded
+  const [params, setParams] = useSearchParams();
+  const handed = useRef(false);
+  useEffect(() => {
+    const q = params.get('ask');
+    if (!q || handed.current || cfdLoading || futLoading || coach.busy) return;
+    handed.current = true;
+    setParams({}, { replace: true });
+    coach.send(q.slice(0, 600));
+  }, [params, cfdLoading, futLoading, coach.busy]);
+
   const asks = useMemo(() => [...coach.insights.slice(0, 2).map(i => i.ask), ...DEFAULT_ASKS].slice(0, 4), [coach.insights]);
 
   const tagged = coach.rows.filter(t => t.tags.length || t.mistakes.length || t.feelings.length).length;

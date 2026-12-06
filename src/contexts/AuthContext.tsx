@@ -17,8 +17,18 @@ interface AuthContextType {
   signInWithEmail: (email: string, pass: string) => Promise<void>;
   signUpWithEmail: (email: string, pass: string) => Promise<void>;
   logout: () => Promise<void>;
+  /** True from the moment a password-reset link signs the user in until they save a new password (or sign out) */
+  passwordRecovery: boolean;
+  /** Emails a reset link. Resolves even when no account exists for the address; rejects only on real failures */
+  sendPasswordReset: (email: string) => Promise<void>;
+  /** Sets a new password for the signed-in (recovery) session */
+  updatePassword: (newPassword: string) => Promise<void>;
   completeOnboarding: (data: { experience: string }) => Promise<void>;
 }
+
+const RECOVERY_KEY = 'tradex:password-recovery';
+const readRecovery = () => { try { return sessionStorage.getItem(RECOVERY_KEY) === '1'; } catch { return false; } };
+const writeRecovery = (on: boolean) => { try { if (on) sessionStorage.setItem(RECOVERY_KEY, '1'); else sessionStorage.removeItem(RECOVERY_KEY); } catch {} };
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -26,6 +36,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  // Kept in sessionStorage too, so a reload of the reset page in the same tab does not lose it
+  const [passwordRecovery, setPasswordRecovery] = useState(readRecovery);
+  const markRecovery = (on: boolean) => { writeRecovery(on); setPasswordRecovery(on); };
 
   // Helper to fetch or create profile
   const fetchProfile = async (sessionUser: User) => {
@@ -82,6 +95,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       console.log('[Auth Event]', event);
+      // Fired when the user arrives from a password-reset email. They are signed in, but still owe a new password
+      if (event === 'PASSWORD_RECOVERY') markRecovery(true);
       if (session) {
         setUser(session.user);
         // Dispatch profile fetch asynchronously to prevent blocking Supabase event handler
@@ -92,6 +107,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (event === 'SIGNED_OUT') {
           setUser(null);
           setUserProfile(null);
+          markRecovery(false);
         }
         if (isMounted) setLoading(false);
       }
@@ -120,6 +136,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signUpWithEmail = async (email: string, pass: string) => {
     const { error } = await supabase.auth.signUp({ email, password: pass });
     if (error) throw error;
+  };
+
+  const sendPasswordReset = async (email: string) => {
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    if (error) throw error;
+  };
+
+  const updatePassword = async (newPassword: string) => {
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) throw error;
+    markRecovery(false);
   };
 
   const completeOnboarding = async (data: { experience: string }) => {
@@ -159,7 +188,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signInWithEmail,
       signUpWithEmail,
       logout,
-      completeOnboarding
+      completeOnboarding,
+      passwordRecovery,
+      sendPasswordReset,
+      updatePassword
     }}>
       {children}
     </AuthContext.Provider>

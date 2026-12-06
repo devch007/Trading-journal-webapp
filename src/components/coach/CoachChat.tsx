@@ -91,7 +91,8 @@ export function CoachChat({ coach, asks = DEFAULT_ASKS, roomy = false }: { coach
   const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [messages.length, busy]);
+  const tail = messages[messages.length - 1];
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [messages.length, busy, tail?.content.length]);
   useEffect(() => { const t = box.current; if (t) { t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, 140)}px`; } }, [text]);
 
   const submit = (q = text) => { if (!q.trim() || busy) return; setText(''); send(q); };
@@ -131,11 +132,11 @@ export function CoachChat({ coach, asks = DEFAULT_ASKS, roomy = false }: { coach
               ) : (
                 <motion.div key={m.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ ease: EASE, duration: 0.35 }} className="flex gap-3">
                   <span className="mt-0.5"><Orb size={22} /></span>
-                  <div className={`min-w-0 flex-1 text-[13.5px] leading-relaxed ${m.error ? '' : 'ink-t2'}`} style={m.error ? { color: 'var(--i-warn)' } : undefined}>{m.error ? <Md text={m.content} /> : <Answer text={m.content} onPick={submit} live={mi === messages.length - 1} busy={busy} />}{!busy && (!m.error || mi === messages.length - 1) && <Actions text={m.content} onRetry={mi === messages.length - 1 ? retry : undefined} />}</div>
+                  <div className={`min-w-0 flex-1 text-[13.5px] leading-relaxed ${m.error ? '' : 'ink-t2'}`} style={m.error ? { color: 'var(--i-warn)' } : undefined}>{m.error ? <Md text={m.content} /> : <Answer text={m.content} onPick={submit} live={mi === messages.length - 1 && !m.streaming} busy={busy} />}{m.streaming && <motion.span aria-hidden className="inline-block w-1.5 h-3.5 rounded-sm align-middle mt-1" style={{ background: 'var(--i-up)' }} animate={{ opacity: [1, 0.2, 1] }} transition={{ duration: 0.9, repeat: Infinity }} />}{!busy && (!m.error || mi === messages.length - 1) && <Actions text={m.content} onRetry={mi === messages.length - 1 ? retry : undefined} />}</div>
                 </motion.div>
               ))}
               <AnimatePresence>
-                {busy && (
+                {busy && tail?.role === 'user' && (
                   <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex items-center gap-3">
                     <Orb size={22} live />
                     <span className="text-[13px] ink-t3">Reading your journal<motion.span animate={{ opacity: [0.2, 1, 0.2] }} transition={{ duration: 1.4, repeat: Infinity }}>…</motion.span></span>
