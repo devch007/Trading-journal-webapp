@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
+import { fetchAllRows } from '../lib/fetchAll';
 import { useAuth } from '../contexts/AuthContext';
 
 export interface Trade {
@@ -59,11 +60,14 @@ export function useTrades() {
       setLoading(true);
     }
 
-    const { data, error } = await supabase
+    // every trade, however long the history: one request returns at most 1000 rows
+    const { data, error } = await fetchAllRows<any>((from, to) => supabase
       .from('trades')
       .select(TRADES_SELECT_COLUMNS)
       .eq('userId', user.id)
-      .order('createdAt', { ascending: false });
+      .order('createdAt', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, to));
 
     if (error) {
       console.error('Error fetching trades:', error);

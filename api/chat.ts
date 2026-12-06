@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { askCoach, streamCoach, claudeConfigured, coachErrorMessage, type CoachMessage } from './lib/claude.js';
-import { authenticateUserFromHeader } from './lib/supabaseServer.js';
+import { authenticateUserFromHeader, withinCoachAllowance } from './lib/supabaseServer.js';
 
 export const config = { maxDuration: 60 };
 
@@ -8,6 +8,8 @@ export const config = { maxDuration: 60 };
 const MAX_SYSTEM_CHARS = 60_000;
 const MAX_TURNS = 12;
 const MAX_TURN_CHARS = 8_000;
+// Coach messages one account may send per day (UTC). Set COACH_DAILY_LIMIT in Vercel to change it.
+const DAILY_LIMIT = Math.max(1, Number(process.env.COACH_DAILY_LIMIT) || 60);
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   // CORS Headers
@@ -54,6 +56,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       while (turns.length && turns[0].role !== 'user') turns.shift();
       if (!turns.length) {
         return res.status(400).json({ error: 'A user message is required.' });
+      }
+
+      if (!(await withinCoachAllowance(req.headers.authorization, DAILY_LIMIT))) {
+        return res.status(429).json({ error: `You have used today's ${DAILY_LIMIT} coach messages. The count resets at midnight UTC.` });
       }
 
       if (stream === true) {

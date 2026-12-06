@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
+import { fetchAllRows } from '../lib/fetchAll';
 import { useAuth } from '../contexts/AuthContext';
 import type { FuturesTrade, FuturesDailyJournal } from '../types/database';
 
@@ -71,11 +72,14 @@ export function useFuturesTrades() {
     if (!user) return;
     if (isInitial && trades.length === 0) setLoading(true);
 
-    const { data, error } = await supabase
+    // every trade, however long the history: one request returns at most 1000 rows
+    const { data, error } = await fetchAllRows<any>((from, to) => supabase
       .from('futures_trades')
       .select(SELECT_COLUMNS)
       .eq('userId', user.id)
-      .order('date', { ascending: false });
+      .order('date', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, to));
 
     if (error) {
       console.error('Error fetching futures trades:', error);
@@ -91,11 +95,13 @@ export function useFuturesTrades() {
 
   const fetchDailyJournals = useCallback(async () => {
     if (!user) return;
-    const { data, error } = await supabase
+    const { data, error } = await fetchAllRows<any>((from, to) => supabase
       .from('futures_daily_journal')
       .select('*')
       .eq('userId', user.id)
-      .order('date', { ascending: false });
+      .order('date', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, to));
     if (error) {
       console.error('Error fetching futures daily journal:', error);
     } else if (data) {
