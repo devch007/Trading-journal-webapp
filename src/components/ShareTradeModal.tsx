@@ -4,13 +4,13 @@ import { Modal, Seg, Toggle } from "./futures/ui";
 import { play } from "../lib/sound";
 import { useAuth } from "../contexts/AuthContext";
 import { pullDoc, pushDoc } from "../lib/cloudDocs";
-import { ACCENTS, SCENES, SHAPES, cardBlob, captionsFor, drawCard, drawThumb, type SceneId, type Shape, type ShareTrade } from "../lib/shareCard";
+import { ACCENTS, PRESETS, SCENES, SHAPES, cardBlob, captionsFor, drawCard, drawThumb, type SceneId, type Shape, type ShareTrade } from "../lib/shareCard";
 import { BG_DOC, MAX_BGS, cleanBgs, loadBgs, saveBgs, shrinkImage, type SavedBg } from "../lib/shareBackgrounds";
 
 /** How the trader last set the card up, remembered in this browser */
 interface Prefs {
   shape: Shape;
-  /** `scene:<id>` for a built-in backdrop, `photo:<id>` for one of the trader's own */
+  /** `scene:<id>` for a drawn backdrop, `preset:<id>` for a picture that comes with the app, `photo:<id>` for one of the trader's own */
   bg: string;
   accent: string;
   dim: number;
@@ -74,8 +74,12 @@ export function ShareTradeModal({ trade, onClose }: { trade: ShareTrade | null; 
 
   const keep = (list: SavedBg[]) => { setBgs(list); saveBgs(list); if (user?.id) pushDoc(user.id, BG_DOC, { items: list }); };
 
-  const photoId = prefs.bg.startsWith("photo:") ? prefs.bg.slice(6) : "";
-  const photo = bgs.find(b => b.id === photoId);
+  const ownId = prefs.bg.startsWith("photo:") ? prefs.bg.slice(6) : "";
+  const preset = PRESETS.find(x => `preset:${x.id}` === prefs.bg);
+  const own = bgs.find(b => b.id === ownId);
+  // one picture at most: the trader's own or one that comes with the app
+  const photo = own ? { id: own.id, url: own.url } : preset ? { id: `preset:${preset.id}`, url: preset.src } : undefined;
+  const photoId = photo?.id || "";
   const scene = (SCENES.find(s => `scene:${s.id}` === prefs.bg)?.id || "coach") as SceneId;
   const pos = prefs.pos[photoId] || { zoom: 1, px: 0.5, py: 0.5 };
   const setPos = (patch: Partial<typeof pos>) => set({ pos: { ...prefs.pos, [photoId]: { ...pos, ...patch } } });
@@ -122,7 +126,7 @@ export function ShareTradeModal({ trade, onClose }: { trade: ShareTrade | null; 
   const remove = (id: string) => {
     keep(bgs.filter(b => b.id !== id));
     const { [id]: _gone, ...rest } = prefs.pos;
-    set({ pos: rest, ...(photoId === id ? { bg: "scene:coach" } : {}) });
+    set({ pos: rest, ...(ownId === id ? { bg: "scene:coach" } : {}) });
   };
 
   // Pictures can also be pasted, or dropped anywhere on the window
@@ -201,15 +205,20 @@ export function ShareTradeModal({ trade, onClose }: { trade: ShareTrade | null; 
               className="block rounded-[14px]" aria-label="Preview of the picture"
               style={{ width: `min(100%, ${Math.round((430 * w) / h)}px)`, aspectRatio: `${w} / ${h}`, boxShadow: "0 24px 60px rgb(0 0 0 / .45), 0 0 0 1px var(--i-line)", cursor: photo ? "grab" : "default", touchAction: photo ? "none" : "auto" }} />
           </div>
-          <div className="flex items-center gap-3 mt-4 overflow-x-auto px-1 py-2" role="listbox" aria-label="Background">
+          <div className="flex flex-wrap items-center gap-3 mt-4 px-1 py-2" role="listbox" aria-label="Background">
             {SCENES.map(s => (
               <button key={s.id} type="button" role="option" aria-selected={prefs.bg === `scene:${s.id}`} title={s.name} aria-label={`Background: ${s.name}`} style={tile(prefs.bg === `scene:${s.id}`)} onClick={() => { set({ bg: `scene:${s.id}` }); play("tap"); }}>
                 <SceneThumb id={s.id} pnl={trade?.pnl ?? 1} />
               </button>
             ))}
+            {PRESETS.map(x => (
+              <button key={x.id} type="button" role="option" aria-selected={prefs.bg === `preset:${x.id}`} title={x.name} aria-label={`Background: ${x.name}`} style={tile(prefs.bg === `preset:${x.id}`)} onClick={() => { set({ bg: `preset:${x.id}` }); play("tap"); }}>
+                <img src={x.src} alt="" loading="lazy" className="w-full h-full object-cover" draggable={false} />
+              </button>
+            ))}
             {bgs.map((b, i) => (
-              <div key={b.id} className="group" style={tile(photoId === b.id)}>
-                <button type="button" role="option" aria-selected={photoId === b.id} aria-label={`Your picture ${i + 1}`} className="w-full h-full block" onClick={() => { set({ bg: `photo:${b.id}` }); play("tap"); }}>
+              <div key={b.id} className="group" style={tile(ownId === b.id)}>
+                <button type="button" role="option" aria-selected={ownId === b.id} aria-label={`Your picture ${i + 1}`} className="w-full h-full block" onClick={() => { set({ bg: `photo:${b.id}` }); play("tap"); }}>
                   <img src={b.url} alt="" className="w-full h-full object-cover" draggable={false} />
                 </button>
                 <button type="button" aria-label={`Remove your picture ${i + 1}`} title="Remove this picture" onClick={() => remove(b.id)}
@@ -221,7 +230,7 @@ export function ShareTradeModal({ trade, onClose }: { trade: ShareTrade | null; 
             </button>
             <input ref={pick} type="file" accept="image/*" multiple className="hidden" onChange={e => { add(e.target.files); e.target.value = ""; }} />
           </div>
-          <p className="text-[11.5px] ink-t3 px-1">{photo ? "Drag the preview to move your picture." : `Add up to ${MAX_BGS} pictures of your own: press Add, drop them here, or paste. They are saved to your account.`}</p>
+          <p className="text-[11.5px] ink-t3 px-1">{photo ? "Drag the preview to move the picture." : `Add up to ${MAX_BGS} pictures of your own: press Add, drop them here, or paste. They are saved to your account.`}</p>
         </div>
 
         <div className="space-y-4 min-w-0">
