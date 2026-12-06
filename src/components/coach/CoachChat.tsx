@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowUp, RotateCcw } from 'lucide-react';
+import { ArrowUp, Check, Copy, RefreshCw, RotateCcw } from 'lucide-react';
 import type { Coach } from '../../hooks/useCoach';
 import { EASE } from '../futures/ui';
 import { parseAnswer, ChartBlock, StatsBlock, OptionsBlock } from './CoachBlocks';
@@ -51,9 +51,25 @@ export function Answer({ text, onPick, live, busy }: { text: string; onPick: (q:
   return (
     <div className="space-y-2">
       {parts.map((p, i) => p.t === 'md' ? <Md key={i} text={p.text} />
-        : p.t === 'chart' ? <ChartBlock key={i} spec={p.spec} />
-        : p.t === 'stats' ? <StatsBlock key={i} items={p.items} />
+        : p.t === 'chart' ? <ChartBlock key={i} spec={p.spec} onPick={busy ? undefined : onPick} />
+        : p.t === 'stats' ? <StatsBlock key={i} items={p.items} onPick={busy ? undefined : onPick} />
         : live ? <OptionsBlock key={i} items={p.items} onPick={onPick} disabled={busy} /> : null)}
+    </div>
+  );
+}
+
+/** Copy and try-again under an answer */
+function Actions({ text, onRetry }: { text: string; onRetry?: () => void }) {
+  const [done, setDone] = useState(false);
+  const copy = () => {
+    const plain = parseAnswer(text).filter(p => p.t === 'md').map(p => (p as any).text).join('\n\n');
+    navigator.clipboard?.writeText(plain).then(() => { setDone(true); setTimeout(() => setDone(false), 1400); }).catch(() => {});
+  };
+  const cls = 'inline-flex items-center gap-1 text-[11px] ink-t3 px-1.5 py-1 rounded-md cursor-pointer hover:bg-[var(--i-chip)] transition-colors';
+  return (
+    <div className="flex items-center gap-1 mt-2 -ml-1.5">
+      <button className={cls} onClick={copy}>{done ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}{done ? 'Copied' : 'Copy'}</button>
+      {onRetry && <button className={cls} onClick={onRetry}><RefreshCw className="w-3 h-3" />Try again</button>}
     </div>
   );
 }
@@ -70,7 +86,7 @@ const TOPICS: { title: string; sub: string; ask: string }[] = [
 export const DEFAULT_ASKS = ['How did I trade this week?', 'What is my biggest leak?', 'What should I focus on next session?', 'Am I overtrading?'];
 
 export function CoachChat({ coach, asks = DEFAULT_ASKS, roomy = false }: { coach: Coach; asks?: string[]; roomy?: boolean }) {
-  const { messages, busy, send, clear, rows } = coach;
+  const { messages, busy, send, clear, rows, retry } = coach;
   const [text, setText] = useState('');
   const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -115,7 +131,7 @@ export function CoachChat({ coach, asks = DEFAULT_ASKS, roomy = false }: { coach
               ) : (
                 <motion.div key={m.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ ease: EASE, duration: 0.35 }} className="flex gap-3">
                   <span className="mt-0.5"><Orb size={22} /></span>
-                  <div className={`min-w-0 flex-1 text-[13.5px] leading-relaxed ${m.error ? '' : 'ink-t2'}`} style={m.error ? { color: 'var(--i-warn)' } : undefined}>{m.error ? <Md text={m.content} /> : <Answer text={m.content} onPick={submit} live={mi === messages.length - 1} busy={busy} />}</div>
+                  <div className={`min-w-0 flex-1 text-[13.5px] leading-relaxed ${m.error ? '' : 'ink-t2'}`} style={m.error ? { color: 'var(--i-warn)' } : undefined}>{m.error ? <Md text={m.content} /> : <Answer text={m.content} onPick={submit} live={mi === messages.length - 1} busy={busy} />}{!busy && (!m.error || mi === messages.length - 1) && <Actions text={m.content} onRetry={mi === messages.length - 1 ? retry : undefined} />}</div>
                 </motion.div>
               ))}
               <AnimatePresence>

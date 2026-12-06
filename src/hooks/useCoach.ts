@@ -12,7 +12,7 @@ const key = (uid?: string) => `tradex_coach_chat_${uid || 'anon'}`;
 const load = (uid?: string): CoachMessage[] => { try { return JSON.parse(localStorage.getItem(key(uid)) || '[]'); } catch { return []; } };
 
 /** The AI coach: one conversation per user, kept on this device, with the whole journal as context */
-export function useCoach(data: CoachData) {
+export function useCoach(data: CoachData, opts: { deep?: boolean } = {}) {
   const { user } = useAuth() as any;
   const uid: string | undefined = user?.id;
   const [messages, setMessages] = useState<CoachMessage[]>(() => load(uid));
@@ -41,7 +41,7 @@ export function useCoach(data: CoachData) {
         headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({
           messages: [
-            { role: 'system', content: coachSystemPrompt(data) },
+            { role: 'system', content: coachSystemPrompt(data) + (opts.deep ? '\n\nThe trader switched on deep mode: give a thorough answer of up to 350 words, with stats tiles and up to two charts where the data supports them.' : '') },
             ...history.map(m => ({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.content })),
             { role: 'user', content: q },
           ],
@@ -59,10 +59,21 @@ export function useCoach(data: CoachData) {
     setMessages(m => [...m, { id: `a${Date.now()}`, role: 'ai', content: reply || error, at: Date.now(), error: !reply }]);
     play(reply ? 'receive' : 'error');
     setBusy(false);
-  }, [busy, data]);
+  }, [busy, data, opts.deep]);
 
   const clear = useCallback(() => setMessages([]), []);
-  return { messages, busy, send, clear, rows, insights };
+  /** Ask the last question again, replacing its answer */
+  const retry = useCallback(() => {
+    const all = ref.current;
+    let i = all.length - 1;
+    while (i >= 0 && all[i].role !== 'user') i--;
+    if (i < 0 || busy) return;
+    const q = all[i].content;
+    ref.current = all.slice(0, i);
+    setMessages(ref.current);
+    send(q);
+  }, [busy, send]);
+  return { messages, busy, send, clear, retry, rows, insights };
 }
 
 export type Coach = ReturnType<typeof useCoach>;

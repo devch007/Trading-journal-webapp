@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { MotionConfig } from 'motion/react';
 import { Menu } from 'lucide-react';
 import '../styles/ink.css';
@@ -10,7 +10,7 @@ import { useAccountContext } from '../contexts/AccountContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useCoach } from '../hooks/useCoach';
 import { CoachChat, DEFAULT_ASKS, Orb } from '../components/coach/CoachChat';
-import { Rise, money } from '../components/futures/ui';
+import { Rise, Seg, money } from '../components/futures/ui';
 import { Cols } from '../components/futures/InsightsView';
 import { Line } from '../components/coach/CoachBlocks';
 import { byWeekday } from '../lib/coachContext';
@@ -26,7 +26,9 @@ export function Coach() {
   const { accounts: futAccounts } = useFuturesAccounts();
   const name = (userProfile?.displayName || userProfile?.fullName || user?.email?.split('@')[0] || 'trader').split(' ')[0];
   const data = useMemo(() => ({ cfd, fut, journals: dailyJournals, cfdAccounts, futAccounts, name }), [cfd, fut, dailyJournals, cfdAccounts, futAccounts, name]);
-  const coach = useCoach(data);
+  const [deep, setDeep] = useState(() => localStorage.getItem('tradex_coach_depth') === 'deep');
+  const [range, setRange] = useState<'7' | '30' | 'all'>('all');
+  const coach = useCoach(data, { deep });
   const asks = useMemo(() => [...coach.insights.slice(0, 2).map(i => i.ask), ...DEFAULT_ASKS].slice(0, 4), [coach.insights]);
 
   const tagged = coach.rows.filter(t => t.tags.length || t.mistakes.length || t.feelings.length).length;
@@ -36,15 +38,20 @@ export function Coach() {
     ['Trade notes', String(noted)], ['Journal days', String(dailyJournals.length)], ['Accounts', String(cfdAccounts.length + futAccounts.length)],
   ];
 
+  const shown = useMemo(() => {
+    if (range === 'all') return coach.rows;
+    const from = Date.now() - Number(range) * 864e5;
+    return coach.rows.filter(t => t.at.getTime() >= from);
+  }, [coach.rows, range]);
   // Running P&L, one point per trade in time order
   const curve = useMemo(() => {
     let sum = 0;
-    return [...coach.rows].sort((x, y) => x.at.getTime() - y.at.getTime()).map(t => ({ label: t.at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), value: (sum += t.pnl) }));
-  }, [coach.rows]);
+    return [...shown].sort((x, y) => x.at.getTime() - y.at.getTime()).map(t => ({ label: t.at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), value: (sum += t.pnl) }));
+  }, [shown]);
   const days = useMemo(() => {
-    const g = byWeekday(coach.rows);
+    const g = byWeekday(shown);
     return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => g.find(x => x.label.startsWith(d))).filter(Boolean).map(x => ({ label: x!.label.slice(0, 3), value: x!.net, tip: `${money(x!.net, 0)} · ${x!.n} trades` }));
-  }, [coach.rows]);
+  }, [shown]);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -56,7 +63,10 @@ export function Coach() {
               <Orb size={22} live={coach.busy} />
               <h1 className="text-[19px] ink-grad">Coach</h1>
             </div>
-            <div className="hidden md:block"><ThemeToggle /></div>
+            <div className="flex items-center gap-2.5">
+              <Seg value={deep ? 'deep' : 'quick'} onChange={v => { setDeep(v === 'deep'); localStorage.setItem('tradex_coach_depth', v); }} options={[['quick', 'Quick'], ['deep', 'Deep']]} />
+              <div className="hidden md:block"><ThemeToggle /></div>
+            </div>
           </div>
         </header>
 
@@ -71,16 +81,18 @@ export function Coach() {
                 {sees.map(([l, v]) => <div key={l} className="ink-well px-3 py-2.5"><div className="text-[17px] ink-num">{v}</div><div className="text-[11px] ink-t3 mt-0.5">{l}</div></div>)}
               </div>
             </Rise>
-            {curve.length >= 2 && (
+            {coach.rows.length >= 2 && (
               <Rise i={1} className="ink-card p-5">
                 <div className="flex items-baseline justify-between gap-2">
                   <h3 className="text-[14px]">Running P&L</h3>
                   <button disabled={coach.busy} onClick={() => coach.send('Show me my equity curve and what shaped it.')} className="text-[11px] ink-t3 cursor-pointer hover:opacity-80 disabled:cursor-default">Ask about it</button>
                 </div>
-                <div className="mt-4"><Line data={curve} height={96} fmt={v => money(v, 0)} /></div>
+                <div className="mt-3"><Seg value={range} onChange={v => setRange(v)} options={[['7', '7D'], ['30', '30D'], ['all', 'All']]} /></div>
+                <div className="mt-4">{curve.length >= 2 ? <Line data={curve} height={96} fmt={v => money(v, 0)} /> : <p className="text-[12px] ink-t4 py-6 text-center">Not enough trades in this range.</p>}</div>
                 {days.length >= 2 && (<>
                   <div className="ink-label mt-5 mb-2">By weekday</div>
-                  <Cols data={days} height={92} fmt={v => money(v, 0)} />
+                  <Cols data={days} height={92} fmt={v => money(v, 0)} onPick={coach.busy ? undefined : d => coach.send(`How do I trade on ${d}? Show the numbers.`)} />
+                  <p className="text-[11px] ink-t4 mt-2">Tap a day to ask about it.</p>
                 </>)}
               </Rise>
             )}

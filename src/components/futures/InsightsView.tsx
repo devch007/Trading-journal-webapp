@@ -33,7 +33,7 @@ export const Nothing = ({ children = 'Not enough data yet' }: { children?: React
 
 interface Col { label: string; value: number; tip?: string; color?: string }
 /** Column chart around a zero line. Hover a column for its value. */
-export function Cols({ data, height = 170, labels = true, values = false, fmt = short }: { data: Col[]; height?: number; labels?: boolean; values?: boolean; fmt?: (v: number) => string }) {
+export function Cols({ data, height = 170, labels = true, values = false, fmt = short, onPick }: { data: Col[]; height?: number; labels?: boolean; values?: boolean; fmt?: (v: number) => string; onPick?: (label: string) => void }) {
   const [hover, setHover] = useState<number | null>(null);
   const pos = Math.max(0, ...data.map(d => d.value)), neg = Math.max(0, ...data.map(d => -d.value));
   const span = pos + neg || 1; const pad = values ? 16 : 4;
@@ -46,7 +46,7 @@ export function Cols({ data, height = 170, labels = true, values = false, fmt = 
           {data.map((d, i) => {
             const h = Math.max(d.value === 0 ? 1 : 3, (Math.abs(d.value) / span) * plot); const up = d.value >= 0;
             return (
-              <div key={i} className="relative flex-1 min-w-0 h-full" onMouseEnter={() => setHover(i)}>
+              <div key={i} className={`relative flex-1 min-w-0 h-full ${onPick ? 'cursor-pointer' : ''}`} onMouseEnter={() => setHover(i)} onClick={onPick ? () => onPick(d.label) : undefined} role={onPick ? 'button' : undefined} aria-label={onPick ? `Ask about ${d.label}` : undefined}>
                 <motion.span className="absolute left-0 right-0 mx-auto" style={{ maxWidth: 46, background: grad(d.color || (up ? UP : DOWN), up ? 'top' : 'bottom'), borderRadius: up ? '6px 6px 2px 2px' : '2px 2px 6px 6px', boxShadow: hover === i ? glow(d.color || (up ? UP : DOWN), 18) : 'none', opacity: hover == null || hover === i ? 1 : 0.35, ...(up ? { bottom: height - zero } : { top: zero }), transition: 'opacity .15s' }}
                   initial={{ height: 0 }} animate={{ height: h }} transition={{ duration: 0.55, delay: Math.min(i, 30) * 0.015, ease: EASE }} />
                 {values && <span className={`absolute left-0 right-0 text-center text-[10px] ink-tnum ${tone(d.value)}`} style={up ? { bottom: height - zero + h + 2 } : { top: zero + h + 2 }}>{fmt(d.value)}</span>}
@@ -66,12 +66,12 @@ export function Cols({ data, height = 170, labels = true, values = false, fmt = 
 }
 
 interface Bar { label: string; value: number; tag?: string; sub?: string; color?: string }
-export function HBars({ data, fmt = (v: number) => money(v, 0), labelW = 120 }: { data: Bar[]; fmt?: (v: number) => string; labelW?: number }) {
+export function HBars({ data, fmt = (v: number) => money(v, 0), labelW = 120, onPick }: { data: Bar[]; fmt?: (v: number) => string; labelW?: number; onPick?: (label: string) => void }) {
   const mx = Math.max(1, ...data.map(d => Math.abs(d.value)));
   return (
     <div className="space-y-3">
       {data.map((d, i) => (
-        <div key={d.label + i} className="grid items-center gap-3" style={{ gridTemplateColumns: `${labelW}px 1fr 70px` }} title={d.sub}>
+        <div key={d.label + i} className={`grid items-center gap-3 ${onPick ? 'cursor-pointer hover:opacity-80 transition-opacity' : ''}`} style={{ gridTemplateColumns: `${labelW}px 1fr 70px` }} title={d.sub} onClick={onPick ? () => onPick(d.label) : undefined} role={onPick ? 'button' : undefined}>
           <span className="text-[12.5px] truncate" style={{ fontWeight: 500 }}>{d.label}{d.tag && <span className="ink-t4 ml-1.5" style={{ fontWeight: 400, fontSize: 10.5 }}>{d.tag}</span>}</span>
           <span className="ink-track" style={{ height: 8 }}><motion.span className="block h-full rounded-full" style={{ background: grad(d.color || (d.value >= 0 ? UP : DOWN), 'right'), boxShadow: glow(d.color || (d.value >= 0 ? UP : DOWN), 10) }} initial={{ width: 0 }} animate={{ width: `${Math.max(2, (Math.abs(d.value) / mx) * 100)}%` }} transition={{ duration: 0.6, delay: i * 0.04, ease: EASE }} /></span>
           <span className={`text-right text-[12.5px] ink-num ${d.color ? '' : tone(d.value)}`}>{fmt(d.value)}</span>
