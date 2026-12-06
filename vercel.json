@@ -25,6 +25,12 @@
   "functions": {
     "api/chat.ts": {
       "maxDuration": 60
+    },
+    "api/cron/daily-summary.ts": {
+      "maxDuration": 60
+    },
+    "api/email/daily-summary.ts": {
+      "maxDuration": 60
     }
   }
 }

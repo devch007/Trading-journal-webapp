@@ -186,6 +186,18 @@ export function Settings() {
   const [testCooldown, setTestCooldown] = useState(0);
   const [testStatusMsg, setTestStatusMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
+  // What the daily email needs on the server, and the last deliveries
+  const [mailStatus, setMailStatus] = useState<{ checks: Record<string, boolean>; tableError: string | null; deliveries: { summary_date: string; status: string; sent_at: string; error: string | null }[] } | null>(null);
+  const loadMailStatus = async () => {
+    try {
+      const { data: s } = await supabase.auth.getSession();
+      const token = s?.session?.access_token;
+      if (!token) return;
+      const res = await fetch('/api/email/daily-summary', { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) setMailStatus(await res.json());
+    } catch { /* the status block is optional */ }
+  };
+
   // Fetch saved notification settings from Supabase
   useEffect(() => {
     if (!user?.id) return;
@@ -207,6 +219,12 @@ export function Settings() {
             ai_insights_enabled: data.ai_insights_enabled ?? true,
           });
         }
+        // The switch shows as on by default, but the scheduled job only sees it once it is saved.
+        // Save the defaults the first time, so "on" on screen means on for the server too.
+        if (!data && !error) {
+          await supabase.from('user_notification_settings').upsert({ user_id: user.id, ...emailSettings, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+        }
+        loadMailStatus();
       } catch (err) {
         console.warn('Could not load user notification settings:', err);
       }
@@ -257,45 +275,6 @@ export function Settings() {
         throw new Error('Sign in to send a test email.');
       }
 
-      // Filter today's trades on client as direct source of truth
-      const now = new Date();
-      const todayFormatted = new Intl.DateTimeFormat('en-CA', {
-        timeZone: emailSettings.timezone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).format(now);
-
-      const clientTodayTrades = (allTrades || []).filter(t => {
-        const dStr = t.date || t.createdAt || '';
-        if (typeof dStr === 'string' && (dStr.startsWith('Today') || dStr.toLowerCase().includes('today'))) return true;
-        const mt5Match = String(dStr).match(/^(\d{4})[./-](\d{2})[./-](\d{2})/);
-        if (mt5Match) return `${mt5Match[1]}-${mt5Match[2]}-${mt5Match[3]}` === todayFormatted;
-        try {
-          const parsed = new Date(dStr);
-          if (!isNaN(parsed.getTime())) {
-            const tradeDateStr = new Intl.DateTimeFormat('en-CA', {
-              timeZone: emailSettings.timezone,
-              year: 'numeric',
-              month: '2-digit',
-              day: '2-digit',
-            }).format(parsed);
-            return tradeDateStr === todayFormatted;
-          }
-        } catch {}
-        return false;
-      }).map(t => ({
-        symbol: t.symbol,
-        type: t.action || 'BUY',
-        pnl: Number(t.pnl || 0),
-        entry_price: t.entry ? parseFloat(t.entry) : null,
-        exit_price: t.exit ? parseFloat(t.exit) : null,
-        setup: t.strategy || (Array.isArray(t.tags) ? t.tags[0] : t.tag) || 'Standard Execution',
-        emotions: t.emotions || [],
-        session: t.session || 'Else',
-        rules_followed: t.checklist ? t.checklist.every(c => c.checked) : true,
-      }));
-
       const response = await fetch('/api/email/daily-summary', {
         method: 'POST',
         headers: {
@@ -304,8 +283,6 @@ export function Settings() {
         },
         body: JSON.stringify({
           timezone: emailSettings.timezone,
-          isTest: true,
-          clientTrades: clientTodayTrades.length > 0 ? clientTodayTrades : undefined,
         }),
       });
 
@@ -426,7 +403,7 @@ export function Settings() {
 
     email: (
       <Section title="Email" sub={<>Summaries are sent to <span className="ink-mono" style={{ color: 'var(--i-tx-2)' }}>{user?.email || 'no email on file'}</span>.</>}>
-        <Row label="Daily summary" hint="One email a day with your P&L, stats and coach notes. It goes out at 15:30 UTC, which is 9:00 pm in India.">
+        <Row label="Daily summary" hint="One email a day: your result, a coach note, what moved the market and the top headlines. It goes out around 9:00 pm in India (15:30 UTC) and can arrive up to an hour later.">
           <Toggle on={emailSettings.daily_summary_enabled} onChange={v => updateEmailSetting('daily_summary_enabled', v)} label="Daily summary" />
         </Row>
         <Row stack label="Summary time zone" hint="Decides which trades count as today.">
@@ -459,6 +436,34 @@ export function Settings() {
             </motion.div>
           )}
         </AnimatePresence>
+        {mailStatus && (() => {
+          const c = mailStatus.checks;
+          const problems = [
+            !c.tables && `The email tables are missing in Supabase${mailStatus.tableError ? ` (${mailStatus.tableError})` : ''}. Run the daily summary migration in the SQL editor.`,
+            !c.serviceKey && 'SUPABASE_SERVICE_ROLE_KEY is not set in Vercel. Without it the scheduled email cannot run; only the test button works.',
+            !c.resend && 'RESEND_API_KEY is not set in Vercel, so no email can be sent.',
+            c.tables && !c.saved && 'Your email setting is not saved yet. Flip the switch off and on once.',
+          ].filter(Boolean) as string[];
+          return (
+            <div className="mt-4 pt-4 border-t" style={{ borderColor: 'var(--i-line)' }}>
+              <div className="flex items-center justify-between gap-3">
+                <span className="ink-label">Scheduled delivery</span>
+                <span className="text-[12px]" style={{ color: problems.length ? 'var(--i-down)' : c.enabled ? 'var(--i-up)' : 'var(--i-tx-3)' }}>{problems.length ? `${problems.length} thing${problems.length === 1 ? '' : 's'} to fix` : c.enabled ? 'Ready' : 'Switched off'}</span>
+              </div>
+              {problems.map(t => <div key={t} className="ink-well px-3.5 py-2.5 text-[12.5px] mt-2" style={{ color: 'var(--i-down)' }} role="alert">{t}</div>)}
+              {!c.coach && <p className="text-[12px] ink-t3 mt-2">The coach key is not set on the server, so the email uses plain notes instead of written ones.</p>}
+              <div className="mt-3 space-y-1.5">
+                {mailStatus.deliveries.length === 0 && <p className="text-[12.5px] ink-t3">No scheduled email has been sent yet.</p>}
+                {mailStatus.deliveries.map(d => (
+                  <div key={d.summary_date} className="flex items-baseline justify-between gap-3 text-[12.5px]">
+                    <span className="ink-tnum ink-t2">{d.summary_date}</span>
+                    <span className="min-w-0 truncate text-right" style={{ color: d.status === 'sent' ? 'var(--i-up)' : 'var(--i-down)' }} title={d.error || undefined}>{d.status === 'sent' ? 'Sent' : `Failed${d.error ? `: ${d.error}` : ''}`}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
       </Section>
     ),
 
