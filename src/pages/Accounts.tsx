@@ -1,38 +1,74 @@
 import React, { useState, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
-import { TopBar } from "../lib/TopBar";
-import { Plus, CheckCircle2, XCircle, TrendingUp, Building2, Edit2, Trash2, Archive, RotateCcw, Eye } from "lucide-react";
-import { useAccounts, Account } from "../hooks/useAccounts";
+import { useNavigate, Link } from "react-router-dom";
+import { MotionConfig, AnimatePresence, motion } from "motion/react";
+import { Plus, CheckCircle2, XCircle, Pencil, Trash2, RotateCcw, ArrowUpRight } from "lucide-react";
+import { Account } from "../hooks/useAccounts";
 import { useTrades } from "../hooks/useTrades";
 import { AccountModal } from "../components/AccountModal";
 import { useAccountContext } from "../contexts/AccountContext";
+import { ThemeToggle } from "../components/ThemeToggle";
+import { PageHeader, Modal, Empty, Rise, CountUp, money, tone, grad, EASE } from "../components/futures/ui";
+import { play } from "../lib/sound";
+
+const UP = "var(--i-up)";
+const DOWN = "var(--i-down)";
+const WARN = "var(--i-warn)";
+
+const usd = (v: number, digits = 2) =>
+  `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+
+const tradeTime = (t: { date?: string; createdAt?: string }) => {
+  const d = new Date(t.date || "").getTime();
+  if (!Number.isNaN(d)) return d;
+  const c = new Date(t.createdAt || "").getTime();
+  return Number.isNaN(c) ? 0 : c;
+};
+
+const STATUS_LABEL: Record<Account["status"], string> = { ACTIVE: "Active", SUCCESS: "Passed", FAILED: "Failed" };
+
+/** Progress toward a loss limit: green while there is room, amber when close, red at the limit */
+function LimitBar({ label, used, limit }: { label: string; used: number; limit: number }) {
+  const ratio = limit > 0 ? Math.max(0, Math.min(1, used / limit)) : 0;
+  const col = ratio >= 1 ? DOWN : ratio >= 0.7 ? WARN : UP;
+  return (
+    <div>
+      <div className="flex items-baseline justify-between gap-2 mb-1.5">
+        <span className="text-[12px] ink-t3">{label}</span>
+        <span className="text-[12px] ink-tnum ink-t2">
+          <span style={{ color: ratio >= 0.7 ? col : undefined }}>{used.toFixed(1)}%</span> of {limit}%
+        </span>
+      </div>
+      <div className="ink-track">
+        <motion.div className="h-full rounded-full" initial={{ width: 0 }} animate={{ width: `${ratio * 100}%` }} transition={{ duration: 0.4, ease: EASE }} style={{ background: grad(col, "right") }} />
+      </div>
+    </div>
+  );
+}
 
 export function Accounts() {
   const navigate = useNavigate();
-  const { accounts, loading, addAccount, updateAccount, deleteAccount, setSelectedAccountId } = useAccountContext();
+  const { accounts, loading, addAccount, updateAccount, deleteAccount, selectedAccountId, setSelectedAccountId } = useAccountContext();
   const { trades } = useTrades();
-  
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
-
-  const formatCurrency = (val: number) => {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(val);
-  };
-
-  const formatProfit = (val: number) => {
-    const formatted = formatCurrency(Math.abs(val));
-    return val >= 0 ? `+${formatted}` : `-${formatted}`;
-  };
+  const [deleting, setDeleting] = useState<Account | null>(null);
 
   const handleAddAccount = async (data: any) => {
-    if (editingAccount) {
-      await updateAccount(editingAccount.id, data);
-    } else {
-      await addAccount(data);
+    try {
+      if (editingAccount) {
+        await updateAccount(editingAccount.id, data);
+      } else {
+        await addAccount(data);
+      }
+      play("success");
+    } catch (e) {
+      play("error");
+      throw e;
     }
-    setIsModalOpen(false);
-    setEditingAccount(null);
   };
+
+  const openNewModal = () => { setEditingAccount(null); setIsModalOpen(true); };
 
   const openEditModal = (account: Account) => {
     setEditingAccount(account);
@@ -40,17 +76,31 @@ export function Accounts() {
   };
 
   const handleDelete = async (id: string) => {
-    // Using a simpler confirmation or just performing the action for now to avoid iframe issues
-    await deleteAccount(id);
+    try {
+      await deleteAccount(id);
+      setDeleting(null);
+    } catch {
+      play("error");
+    }
   };
 
-  const handleArchive = async (id: string, status: 'SUCCESS' | 'FAILED') => {
-    const dateClosed = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase();
-    await updateAccount(id, { status, dateClosed });
+  const handleArchive = async (id: string, status: "SUCCESS" | "FAILED") => {
+    const dateClosed = new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }).toUpperCase();
+    try {
+      await updateAccount(id, { status, dateClosed });
+      play("success");
+    } catch {
+      play("error");
+    }
   };
 
   const handleRestore = async (id: string) => {
-    await updateAccount(id, { status: 'ACTIVE', dateClosed: undefined });
+    try {
+      await updateAccount(id, { status: "ACTIVE", dateClosed: undefined });
+      play("success");
+    } catch {
+      play("error");
+    }
   };
 
   const handleViewTrades = (id: string) => {
@@ -58,321 +108,317 @@ export function Accounts() {
     navigate("/trades");
   };
 
-  // Calculate dynamic account data
   const processedAccounts = useMemo(() => {
+    const today = new Date().toDateString();
     return (accounts || []).map(account => {
-      const accountTrades = (trades || []).filter(t => t.accountId === account.id);
-      const totalPnl = accountTrades.reduce((sum, t) => sum + t.pnl, 0);
-      const currentEquity = account.initialCapital + totalPnl;
-      const isPositive = currentEquity >= account.initialCapital;
-      
-      // Simplified drawdown calculation for display purposes
-      const maxEquity = Math.max(account.initialCapital, ...accountTrades.map((_, i) => 
-        account.initialCapital + accountTrades.slice(0, i + 1).reduce((sum, t) => sum + t.pnl, 0)
-      ));
-      const currentDrawdown = maxEquity > 0 ? ((maxEquity - currentEquity) / maxEquity) * 100 : 0;
+      const capital = Number(account.initialCapital) || 0;
+      const accountTrades = (trades || [])
+        .filter(t => t.accountId === account.id)
+        .sort((a, b) => tradeTime(a) - tradeTime(b));
+      let equity = capital;
+      let maxEquity = capital;
+      let todayPnl = 0;
+      for (const t of accountTrades) {
+        const pnl = Number(t.pnl) || 0;
+        equity += pnl;
+        if (equity > maxEquity) maxEquity = equity;
+        const ts = tradeTime(t);
+        if (ts && new Date(ts).toDateString() === today) todayPnl += pnl;
+      }
+      const totalPnl = equity - capital;
+      // Drawdown from the highest balance reached, as a share of that peak
+      const currentDrawdown = maxEquity > 0 ? ((maxEquity - equity) / maxEquity) * 100 : 0;
+      // Today's loss as a share of starting capital
+      const dailyLoss = capital > 0 ? (Math.max(0, -todayPnl) / capital) * 100 : 0;
 
       return {
         ...account,
-        currentEquity,
-        isPositive,
+        initialCapital: capital,
+        currentEquity: equity,
         totalPnl,
-        currentDrawdown: currentDrawdown.toFixed(1),
-        dateClosed: account.dateClosed || (account.status !== 'ACTIVE' ? new Date(account.createdAt || Date.now()).toLocaleDateString() : undefined)
+        tradeCount: accountTrades.length,
+        currentDrawdown,
+        dailyLoss,
+        dateClosed: account.dateClosed || (account.status !== "ACTIVE" ? new Date(account.createdAt || Date.now()).toLocaleDateString() : undefined),
       };
     });
   }, [accounts, trades]);
 
-  const activeAccounts = processedAccounts.filter(a => a.status === 'ACTIVE');
-  const accountHistory = processedAccounts.filter(a => a.status !== 'ACTIVE');
+  const activeAccounts = processedAccounts.filter(a => a.status === "ACTIVE");
+  const accountHistory = processedAccounts.filter(a => a.status !== "ACTIVE");
 
   const globalStats = useMemo(() => {
-    const closedAccounts = processedAccounts.filter(a => a.status !== 'ACTIVE');
-    const wins = closedAccounts.filter(a => a.status === 'SUCCESS').length;
-    const losses = closedAccounts.filter(a => a.status === 'FAILED').length;
+    const wins = processedAccounts.filter(a => a.status === "SUCCESS").length;
+    const losses = processedAccounts.filter(a => a.status === "FAILED").length;
     const total = wins + losses;
     const winRate = total > 0 ? (wins / total) * 100 : 0;
-    
-    const totalFunding = processedAccounts.filter(a => a.status === 'SUCCESS' || a.status === 'ACTIVE')
-                                          .reduce((sum, a) => sum + a.initialCapital, 0);
-
-    return { winRate, wins, losses, totalFunding };
+    const totalFunding = processedAccounts.filter(a => a.status === "SUCCESS" || a.status === "ACTIVE").reduce((sum, a) => sum + a.initialCapital, 0);
+    const active = processedAccounts.filter(a => a.status === "ACTIVE");
+    const balance = active.reduce((s, a) => s + a.currentEquity, 0);
+    const pnl = active.reduce((s, a) => s + a.totalPnl, 0);
+    return { winRate, wins, losses, total, totalFunding, balance, pnl };
   }, [processedAccounts]);
 
+  const stop = (fn: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); fn(); };
+  const onKey = (fn: () => void) => (e: React.KeyboardEvent) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); }
+  };
+
+  const isEmpty = !loading && processedAccounts.length === 0;
+
   return (
-    <div className="flex flex-col min-h-full pb-10">
-      <TopBar 
-        title="Accounts & Challenges" 
-        subtitle="Manage and monitor funded, challenge, and personal accounts"
-        showSearch={true}
-        actionButton={
-          <button 
-            onClick={() => { setEditingAccount(null); setIsModalOpen(true); }}
-            className="btn-primary"
-          >
+    <MotionConfig reducedMotion="user">
+      <div className="ink flex flex-col min-h-full -mb-16 pb-16">
+        <PageHeader title="Accounts" sub="Balances, limits and results for your trading accounts">
+          <button className="ink-btn" onClick={openNewModal}>
             <Plus className="w-4 h-4" />
-            <span className="hidden sm:inline">Add Account</span>
+            <span className="hidden sm:inline">Add account</span>
           </button>
-        }
-      />
-      
-      <AccountModal 
-        isOpen={isModalOpen} 
-        onClose={() => { setIsModalOpen(false); setEditingAccount(null); }} 
-        onSubmit={handleAddAccount}
-        initialData={editingAccount}
-      />
+          <div className="hidden md:block"><ThemeToggle /></div>
+        </PageHeader>
 
-      <div className="p-6 md:p-8 space-y-7 max-w-[1600px] w-full mx-auto">
-        {/* Active Accounts Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-          
-          {activeAccounts.map((account) => (
-            <div 
-              key={account.id} 
-              className="bg-white dark:bg-[#16181f] p-6 rounded-3xl border border-gray-200/80 dark:border-neutral-800/80 shadow-2xs flex flex-col justify-between relative overflow-hidden group cursor-pointer hover:shadow-md transition-all duration-300 min-h-[260px]"
-              onClick={() => handleViewTrades(account.id)}
-            >
-              <div className="flex justify-between items-start mb-5 relative z-10">
-                <div>
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 text-[10px] font-semibold mb-2">
-                    {account.type}
-                  </span>
-                  <h2 className="text-xl font-bold text-gray-900 dark:text-white tracking-tight">{account.firm}</h2>
-                  <h3 className="text-xs font-medium text-gray-500 dark:text-gray-400 mt-0.5">{account.name}</h3>
-                </div>
-                <div className="flex flex-col items-end gap-2">
-                  <div className="bg-gray-100 dark:bg-neutral-800 px-3 py-1 rounded-full border border-gray-200/80 dark:border-neutral-700">
-                    <span className="text-gray-700 dark:text-gray-300 text-[11px] font-medium">{account.badge}</span>
+        <AccountModal
+          isOpen={isModalOpen}
+          onClose={() => { setIsModalOpen(false); setEditingAccount(null); }}
+          onSubmit={handleAddAccount}
+          initialData={editingAccount}
+        />
+
+        <Modal
+          open={!!deleting}
+          onClose={() => setDeleting(null)}
+          title="Delete account"
+          sub={deleting ? `${deleting.name} will be removed. This cannot be undone.` : undefined}
+          width={420}
+          footer={
+            <>
+              <button className="ink-btn-ghost" onClick={() => setDeleting(null)}>Cancel</button>
+              <button className="ink-btn-danger" onClick={() => deleting && handleDelete(deleting.id)}>Delete</button>
+            </>
+          }
+        >
+          <p className="text-[13px] ink-t2">Trades logged on this account stay in your journal.</p>
+        </Modal>
+
+        <main className="ink-page space-y-5">
+          {loading && processedAccounts.length === 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {[0, 1, 2].map(i => <div key={i} className="ink-card ink-skel h-[250px]" />)}
+            </div>
+          ) : isEmpty ? (
+            <Rise>
+              <div className="ink-card">
+                <Empty title="No accounts yet" action={<button className="ink-btn" onClick={openNewModal}><Plus className="w-4 h-4" />Add account</button>}>
+                  Add a prop challenge, funded or personal account to track its balance and drawdown limits.
+                </Empty>
+              </div>
+            </Rise>
+          ) : (
+            <>
+              {/* Summary */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <Rise i={0} className="lg:col-span-1">
+                  <div className={`ink-card ink-hero ${globalStats.pnl >= 0 ? "ink-hero-up" : "ink-hero-down"} p-5 sm:p-6 h-full`}>
+                    <p className="ink-label">Active balance</p>
+                    <p className="text-[36px] sm:text-[40px] ink-num mt-2 leading-none">
+                      <CountUp value={globalStats.balance} format={v => usd(v, 0)} />
+                    </p>
+                    <p className="text-[13px] ink-t3 mt-3">
+                      <span className={`ink-tnum ${tone(globalStats.pnl)}`}>{money(globalStats.pnl)}</span> across {activeAccounts.length} active {activeAccounts.length === 1 ? "account" : "accounts"}
+                    </p>
                   </div>
-                  <div className="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <button 
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleArchive(account.id, 'SUCCESS');
-                      }} 
-                      className="p-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 rounded-lg transition-colors"
-                      title="Mark as Success"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                    </button>
-                    <button 
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleArchive(account.id, 'FAILED');
-                      }} 
-                      className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg transition-colors"
-                      title="Mark as Failed"
-                    >
-                      <XCircle className="w-3.5 h-3.5" />
-                    </button>
-                    <button 
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleViewTrades(account.id);
-                      }} 
-                      className="p-1.5 bg-gray-100 hover:bg-gray-200 rounded-lg text-gray-700 dark:text-gray-300 transition-colors"
-                      title="View Trades"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                    </button>
-                    <button 
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openEditModal(account);
-                      }} 
-                      className="p-1.5 bg-gray-100 hover:bg-gray-200 rounded-lg text-gray-700 dark:text-gray-300 transition-colors" 
-                      title="Edit"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-                    <button 
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDelete(account.id);
-                      }} 
-                      className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg transition-colors" 
-                      title="Delete"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4 my-auto pt-2 border-t border-gray-100 dark:border-neutral-800">
-                <div>
-                  <p className="text-[11px] font-medium text-gray-400">Initial Capital</p>
-                  <p className="text-gray-900 dark:text-white tabular-nums font-bold text-base mt-0.5">{formatCurrency(account.initialCapital)}</p>
-                </div>
-                <div>
-                  <p className="text-[11px] font-medium text-gray-400">Current Equity</p>
-                  <p className={`tabular-nums font-bold text-base mt-0.5 ${account.isPositive ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
-                    {formatCurrency(account.currentEquity)}
-                  </p>
-                </div>
-              </div>
-
-              <div className="mt-4 pt-3 border-t border-gray-100 dark:border-neutral-800">
-                <div className="flex justify-between text-xs mb-1.5 font-medium">
-                  <span className="text-gray-400 text-[11px]">Current Drawdown</span>
-                  <span className="text-gray-800 dark:text-gray-200 tabular-nums text-[11px]">
-                    <span className={account.isPositive ? 'text-emerald-600' : 'text-rose-500 font-bold'}>{account.currentDrawdown}%</span> / {account.maxDrawdown}%
-                  </span>
-                </div>
-                <div className="h-2 w-full bg-gray-100 dark:bg-neutral-800 rounded-full overflow-hidden">
-                  <div 
-                    className={`h-full rounded-full ${account.isPositive ? 'bg-emerald-500' : 'bg-rose-500'}`} 
-                    style={{ width: `${Math.min((parseFloat(account.currentDrawdown) / account.maxDrawdown) * 100, 100)}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-          ))}
-
-          {/* Add New Account Card */}
-          <button 
-            onClick={() => { setEditingAccount(null); setIsModalOpen(true); }}
-            className="bg-white dark:bg-[#16181f] p-6 rounded-3xl border-2 border-dashed border-gray-200 dark:border-neutral-700/80 hover:border-blue-500/60 hover:bg-blue-50/10 dark:hover:bg-blue-950/10 transition-all group min-h-[260px] flex flex-col items-center justify-center gap-3.5 cursor-pointer shadow-2xs"
-          >
-            <div className="w-12 h-12 rounded-2xl bg-gray-100 dark:bg-neutral-800 flex items-center justify-center group-hover:bg-blue-500 group-hover:text-white transition-all shadow-2xs">
-              <Plus className="w-5 h-5 text-gray-500 dark:text-gray-400 group-hover:text-white transition-colors" />
-            </div>
-            <div className="text-center">
-              <h3 className="text-base font-bold text-gray-900 dark:text-white">Add New Account</h3>
-              <p className="text-xs font-normal text-gray-400 mt-0.5">Sync your broker or prop firm challenge</p>
-            </div>
-          </button>
-        </div>
-
-        {/* Account History */}
-        <div className="bg-white dark:bg-[#16181f] rounded-3xl border border-gray-200/80 dark:border-neutral-800/80 shadow-2xs overflow-hidden">
-          <div className="p-6 md:p-7 flex justify-between items-center border-b border-gray-100 dark:border-neutral-800">
-            <div>
-              <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Account History</h3>
-              <p className="text-xs text-gray-400 mt-0.5">Archived evaluations and completed challenges</p>
-            </div>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
-              <thead>
-                <tr className="text-[11px] font-semibold text-gray-400 dark:text-gray-500 border-b border-gray-100 dark:border-neutral-800 bg-gray-50/50 dark:bg-neutral-800/30">
-                  <th className="px-6 py-3.5">Account Name</th>
-                  <th className="px-6 py-3.5">Firm</th>
-                  <th className="px-6 py-3.5">Starting Balance</th>
-                  <th className="px-6 py-3.5">Result</th>
-                  <th className="px-6 py-3.5">Total Profit</th>
-                  <th className="px-6 py-3.5">Date Closed</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-neutral-800/40 text-xs">
-                {accountHistory.length > 0 ? accountHistory.map((history) => (
-                  <tr 
-                    key={history.id} 
-                    className="hover:bg-gray-50/70 dark:hover:bg-neutral-800/40 transition-colors group cursor-pointer"
-                    onClick={() => handleViewTrades(history.id)}
-                  >
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-3">
-                        {history.status === 'SUCCESS' ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                        ) : (
-                          <XCircle className="w-4 h-4 text-rose-500" />
-                        )}
-                        <span className="font-semibold text-gray-900 dark:text-white">{history.name}</span>
+                </Rise>
+                <Rise i={1}>
+                  <div className="ink-card p-5 sm:p-6 h-full flex flex-col justify-between gap-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="ink-label">Pass rate</p>
+                        <p className="text-[13px] ink-t3 mt-1.5">Closed accounts that passed</p>
                       </div>
-                    </td>
-                    <td className="px-6 py-4 text-gray-500 dark:text-gray-400">{history.firm}</td>
-                    <td className="px-6 py-4 tabular-nums text-gray-900 dark:text-white font-bold">{formatCurrency(history.initialCapital)}</td>
-                    <td className="px-6 py-4">
-                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${
-                        history.status === 'SUCCESS' 
-                          ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400' 
-                          : 'bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400'
-                      }`}>
-                        {history.status}
-                      </span>
-                    </td>
-                    <td className={`px-6 py-4 tabular-nums font-bold ${history.totalPnl >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
-                      {formatProfit(history.totalPnl)}
-                    </td>
-                    <td className="px-6 py-4 text-gray-500 dark:text-gray-400 font-normal">
-                      <div className="flex justify-between items-center">
-                        <span>{history.dateClosed || 'N/A'}</span>
-                        <div className="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button 
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleRestore(history.id);
-                            }} 
-                            className="p-1.5 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-lg transition-colors"
-                            title="Restore to Active"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                          </button>
-                          <button 
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDelete(history.id);
-                            }} 
-                            className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg transition-colors" 
-                            title="Delete"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                      <span className="text-[28px] ink-num leading-none">{globalStats.total > 0 ? `${globalStats.winRate.toFixed(0)}%` : "–"}</span>
+                    </div>
+                    <div>
+                      <div className="ink-track">
+                        <motion.div className="h-full rounded-full" initial={{ width: 0 }} animate={{ width: `${globalStats.winRate}%` }} transition={{ duration: 0.4, ease: EASE }} style={{ background: grad(UP, "right") }} />
+                      </div>
+                      <div className="flex justify-between text-[12px] ink-t3 ink-tnum mt-2">
+                        <span>{globalStats.wins} passed</span>
+                        <span>{globalStats.losses} failed</span>
+                      </div>
+                    </div>
+                  </div>
+                </Rise>
+                <Rise i={2}>
+                  <div className="ink-card p-5 sm:p-6 h-full flex flex-col justify-between gap-4">
+                    <div>
+                      <p className="ink-label">Total funding</p>
+                      <p className="text-[13px] ink-t3 mt-1.5">Starting capital of active and passed accounts</p>
+                    </div>
+                    <span className="text-[28px] ink-num leading-none"><CountUp value={globalStats.totalFunding} format={v => usd(v, 0)} /></span>
+                  </div>
+                </Rise>
+              </div>
+
+              {/* Active accounts */}
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                <AnimatePresence mode="popLayout" initial={false}>
+                  {activeAccounts.map((account, idx) => {
+                    const selected = account.id === selectedAccountId;
+                    const enabledRules = (account.rules || []).filter(r => r.enabled);
+                    return (
+                      <motion.div key={account.id} layout initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.98 }} transition={{ duration: 0.35, delay: Math.min(idx, 8) * 0.04, ease: EASE }}>
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`Open trades for ${account.name}`}
+                          onClick={() => handleViewTrades(account.id)}
+                          onKeyDown={onKey(() => handleViewTrades(account.id))}
+                          className="ink-card ink-lift p-5 sm:p-6 h-full flex flex-col cursor-pointer"
+                          style={selected ? { borderColor: "var(--i-line-2)" } : undefined}
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <h2 className="text-[16px] truncate">{account.name}</h2>
+                              <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                                {account.firm && <span className="ink-chip">{account.firm}</span>}
+                                {account.type && <span className="ink-chip">{account.type}</span>}
+                                {account.badge && <span className="ink-chip ink-mono">{account.badge}</span>}
+                              </div>
+                            </div>
+                            <div className="flex flex-col items-end gap-1.5 shrink-0">
+                              <span className="ink-chip ink-chip-up">Active</span>
+                              {selected && <span className="text-[11px] ink-t3">Selected</span>}
+                            </div>
+                          </div>
+
+                          <div className="mt-5">
+                            <p className="ink-label">Balance</p>
+                            <div className="flex items-baseline justify-between gap-3 mt-1.5">
+                              <span className="text-[28px] ink-num leading-none"><CountUp value={account.currentEquity} format={v => usd(v)} /></span>
+                              <span className={`text-[13px] ink-tnum shrink-0 ${tone(account.totalPnl)}`}>{money(account.totalPnl)}</span>
+                            </div>
+                            <p className="text-[12px] ink-t3 ink-tnum mt-2">
+                              Started at {usd(account.initialCapital, 0)} · {account.tradeCount} {account.tradeCount === 1 ? "trade" : "trades"}
+                            </p>
+                          </div>
+
+                          {(account.maxDrawdown > 0 || account.dailyDrawdown > 0) && (
+                            <div className="mt-5 space-y-3.5">
+                              {account.maxDrawdown > 0 && <LimitBar label="Max drawdown" used={account.currentDrawdown} limit={account.maxDrawdown} />}
+                              {account.dailyDrawdown > 0 && <LimitBar label="Daily drawdown" used={account.dailyLoss} limit={account.dailyDrawdown} />}
+                            </div>
+                          )}
+
+                          {enabledRules.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 mt-4">
+                              {enabledRules.map(r => (
+                                <span key={r.id} className="ink-chip">
+                                  {r.name || "Rule"} <span className="ink-tnum ink-t3">{r.unit === "$" ? `$${r.value}` : r.unit === "%" ? `${r.value}%` : r.value}</span>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-between gap-2 mt-auto pt-5">
+                            <div className="flex items-center gap-1.5">
+                              <button className="ink-btn-ghost ink-btn-sm" onClick={stop(() => handleArchive(account.id, "SUCCESS"))} title="Close this account as passed">
+                                <CheckCircle2 className="w-3.5 h-3.5 ink-up" />Passed
+                              </button>
+                              <button className="ink-btn-ghost ink-btn-sm" onClick={stop(() => handleArchive(account.id, "FAILED"))} title="Close this account as failed">
+                                <XCircle className="w-3.5 h-3.5 ink-down" />Failed
+                              </button>
+                            </div>
+                            <div className="flex items-center -mr-1.5">
+                              <button className="ink-icon-btn" onClick={stop(() => handleViewTrades(account.id))} title="View trades" aria-label="View trades"><ArrowUpRight className="w-4 h-4" /></button>
+                              <button className="ink-icon-btn" onClick={stop(() => openEditModal(account))} title="Edit account and rules" aria-label="Edit account and rules"><Pencil className="w-3.5 h-3.5" /></button>
+                              <button className="ink-icon-btn" onClick={stop(() => setDeleting(account))} title="Delete" aria-label="Delete"><Trash2 className="w-3.5 h-3.5" /></button>
+                            </div>
+                          </div>
                         </div>
+                      </motion.div>
+                    );
+                  })}
+                </AnimatePresence>
+
+                <Rise i={activeAccounts.length + 3}>
+                  <button
+                    onClick={openNewModal}
+                    className="ink-lift w-full h-full min-h-[180px] rounded-[18px] flex flex-col items-center justify-center gap-3 cursor-pointer p-6"
+                    style={{ border: "1px dashed var(--i-line-2)" }}
+                  >
+                    <span className="ink-well w-10 h-10 flex items-center justify-center"><Plus className="w-4 h-4 ink-t2" /></span>
+                    <span className="text-center">
+                      <span className="block text-[14px]" style={{ fontWeight: 500 }}>Add account</span>
+                      <span className="block text-[12px] ink-t3 mt-1">Prop challenge, funded or personal</span>
+                    </span>
+                  </button>
+                </Rise>
+              </div>
+
+              {/* Closed accounts */}
+              <Rise i={activeAccounts.length + 4}>
+                <section className="ink-card overflow-hidden">
+                  <div className="p-5 sm:p-6 pb-4 sm:pb-4">
+                    <h3 className="text-[14px]">Closed accounts</h3>
+                    <p className="text-[12px] ink-t3 mt-1">Accounts you marked as passed or failed</p>
+                  </div>
+                  {accountHistory.length === 0 ? (
+                    <p className="text-[13px] ink-t3 px-5 sm:px-6 pb-6">Nothing closed yet.</p>
+                  ) : (
+                    <>
+                      <div className="hidden sm:grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_110px_110px_110px_104px] gap-4 px-6 py-2.5 border-t" style={{ borderColor: "var(--i-line)" }}>
+                        <span className="ink-label">Account</span>
+                        <span className="ink-label">Firm</span>
+                        <span className="ink-label text-right">Started at</span>
+                        <span className="ink-label text-right">P&amp;L</span>
+                        <span className="ink-label">Closed</span>
+                        <span />
                       </div>
-                    </td>
-                  </tr>
-                )) : (
-                  <tr>
-                    <td colSpan={6} className="px-6 py-10 text-center text-gray-400">
-                      No account history found.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                      <AnimatePresence initial={false}>
+                        {accountHistory.map(h => (
+                          <motion.div key={h.id} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25, ease: EASE }}>
+                            <div
+                              role="button"
+                              tabIndex={0}
+                              aria-label={`Open trades for ${h.name}`}
+                              onClick={() => handleViewTrades(h.id)}
+                              onKeyDown={onKey(() => handleViewTrades(h.id))}
+                              className="ink-row grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_110px_110px_110px_104px] gap-x-4 gap-y-2 items-center px-5 sm:px-6 py-3.5 border-t"
+                              style={{ borderColor: "var(--i-line)" }}
+                            >
+                              <div className="min-w-0 flex items-center gap-2.5">
+                                <span className={`ink-chip shrink-0 ${h.status === "SUCCESS" ? "ink-chip-up" : "ink-chip-down"}`}>{STATUS_LABEL[h.status]}</span>
+                                <span className="min-w-0">
+                                  <span className="block text-[13px] truncate" style={{ fontWeight: 500 }}>{h.name}</span>
+                                  <span className="block sm:hidden text-[11.5px] ink-t3 truncate">{[h.firm, h.dateClosed].filter(Boolean).join(" · ")}</span>
+                                </span>
+                              </div>
+                              <span className="hidden sm:block text-[13px] ink-t2 truncate">{h.firm || "–"}</span>
+                              <span className="hidden sm:block text-[13px] ink-tnum text-right">{usd(h.initialCapital, 0)}</span>
+                              <span className={`text-[13px] ink-tnum text-right ${tone(h.totalPnl)}`}>{money(h.totalPnl)}</span>
+                              <span className="hidden sm:block text-[12px] ink-t3 ink-tnum truncate">{h.dateClosed || "–"}</span>
+                              <div className="col-span-2 sm:col-span-1 flex items-center justify-end -mr-1.5 -my-1">
+                                <button className="ink-icon-btn" onClick={stop(() => handleRestore(h.id))} title="Restore to active" aria-label="Restore to active"><RotateCcw className="w-3.5 h-3.5" /></button>
+                                <button className="ink-icon-btn" onClick={stop(() => openEditModal(h))} title="Edit account and rules" aria-label="Edit account and rules"><Pencil className="w-3.5 h-3.5" /></button>
+                                <button className="ink-icon-btn" onClick={stop(() => setDeleting(h))} title="Delete" aria-label="Delete"><Trash2 className="w-3.5 h-3.5" /></button>
+                              </div>
+                            </div>
+                          </motion.div>
+                        ))}
+                      </AnimatePresence>
+                    </>
+                  )}
+                </section>
+              </Rise>
+            </>
+          )}
 
-        {/* Bottom Stats */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="bg-white dark:bg-[#16181f] p-6 md:p-7 rounded-3xl border border-gray-200/80 dark:border-neutral-800/80 shadow-2xs flex flex-col justify-between min-h-[160px]">
-            <div className="flex justify-between items-end mb-4">
-              <div>
-                <h3 className="text-base font-semibold text-gray-900 dark:text-white">Global Evaluation Win Rate</h3>
-                <p className="text-xs text-gray-400 mt-0.5">Success rate across all past accounts</p>
-              </div>
-              <span className="text-3xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">{globalStats.winRate.toFixed(1)}%</span>
-            </div>
-            <div>
-              <div className="h-2.5 w-full bg-gray-100 dark:bg-neutral-800 rounded-full overflow-hidden mb-2.5">
-                <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${globalStats.winRate}%` }} />
-              </div>
-              <div className="flex justify-between text-xs font-medium text-gray-400">
-                <span>{globalStats.wins} Wins</span>
-                <span>{globalStats.losses} Losses</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-[#16181f] p-6 md:p-7 rounded-3xl border border-gray-200/80 dark:border-neutral-800/80 shadow-2xs flex flex-col justify-between min-h-[160px]">
-            <div>
-              <h3 className="text-base font-semibold text-gray-900 dark:text-white">Total Funding Secured</h3>
-              <p className="text-xs text-gray-400 mt-0.5">Aggregate funded capital under management</p>
-            </div>
-            <div className="flex items-baseline justify-between pt-3">
-              <span className="text-3xl font-bold tabular-nums text-gray-900 dark:text-white">{formatCurrency(globalStats.totalFunding)}</span>
-              <div className="flex items-center gap-1 text-emerald-600 text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-full">
-                <TrendingUp className="w-3.5 h-3.5" />
-                <span>+12% active capital</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
+          <p className="text-[12px] ink-t3">
+            Futures accounts are managed in the <Link to="/futures" className="underline underline-offset-2 hover:opacity-80" style={{ color: "var(--i-tx-2)" }}>Futures journal</Link>.
+          </p>
+        </main>
       </div>
-    </div>
+    </MotionConfig>
   );
 }
