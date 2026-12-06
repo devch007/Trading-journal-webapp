@@ -53,7 +53,13 @@ export function Line({ data, height = 150, fmt }: { data: { label: string; value
   const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), span = hi - lo || 1;
   const x = (i: number) => P + (i / (data.length - 1)) * (W - P * 2);
   const y = (v: number) => P + (1 - (v - lo) / span) * (H - P * 2);
-  const path = data.map((d, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(d.value).toFixed(1)}`).join(' ');
+  // Smooth curve: each segment eases out of one point and into the next, so it never overshoots a value
+  const path = data.map((d, i) => {
+    const px = x(i).toFixed(1), py = y(d.value).toFixed(1);
+    if (!i) return `M${px},${py}`;
+    const mid = ((x(i - 1) + x(i)) / 2).toFixed(1);
+    return `C${mid},${y(data[i - 1].value).toFixed(1)} ${mid},${py} ${px},${py}`;
+  }).join(' ');
   const endV = vals[vals.length - 1];
   const color = endV >= 0 ? 'var(--i-up)' : 'var(--i-down)';
   const move = (e: React.PointerEvent<HTMLDivElement>) => {
