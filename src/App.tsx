@@ -12,7 +12,7 @@ import { StrategyProvider } from './contexts/StrategyContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
 // Lazy-loaded routes for performance & production code-splitting
-const Dashboard = lazy(() => import('./pages/Dashboard').then(m => ({ default: m.Dashboard })));
+const Dashboard = lazy(() => import('./pages/Overview').then(m => ({ default: m.Overview })));
 const Accounts = lazy(() => import('./pages/Accounts').then(m => ({ default: m.Accounts })));
 const Trades = lazy(() => import('./pages/Trades').then(m => ({ default: m.Trades })));
 const Journal = lazy(() => import('./pages/Journal').then(m => ({ default: m.Journal })));

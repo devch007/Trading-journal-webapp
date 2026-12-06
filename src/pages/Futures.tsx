@@ -12,7 +12,7 @@ import { FuturesTradeModal } from "../components/FuturesTradeModal";
 import { FuturesTradeDrawer } from "../components/FuturesTradeDrawer";
 import { FuturesImportModal } from "../components/FuturesImportModal";
 import { calculateFuturesIntelligence, gradeTradingDay } from "../lib/futuresMath";
-import { coachDay } from "../lib/futuresInsights";
+import { coachDay, FEELING_NAMES } from "../lib/futuresInsights";
 import { findFeeFixes, hasLegacyFees, FEE_PLANS, type FeePlan } from "../lib/futuresImport";
 import { getContractSpec } from "../constants/futuresContracts";
 import type { FuturesTrade, FuturesDailyJournal } from "../types/database";
@@ -325,6 +325,7 @@ function JournalView({ trades, journals, day, setDay, onOpen, onNew, onImport, o
   const dayMistakes = dayTrades.reduce((n, t) => n + (t.mistakes?.length || 0), 0);
   const grade = hasTrades ? gradeTradingDay({ pnl: intel.netPnl, trades: dayTrades.length, mistakes: dayMistakes, planFollowed: form.planFollowed ?? null }) : null;
   const dayFees = dayTrades.reduce((s, t) => s + (Number(t.fees) || 0), 0);
+  const dayMax = Math.max(1, ...dayTrades.map(t => Math.abs(t.pnl)));
 
   return (
     <div className="space-y-5">
@@ -346,11 +347,12 @@ function JournalView({ trades, journals, day, setDay, onOpen, onNew, onImport, o
           {week.map(d => {
             const k = dayKey(d); const v = pnlByDay.get(k); const sel = k === key;
             return (
-              <button key={k} onClick={() => setDay(d)} className="relative flex-1 min-w-0 lg:flex-none lg:w-[58px] rounded-xl py-2 text-center cursor-pointer">
+              <button key={k} onClick={() => setDay(d)} className="relative flex-1 min-w-0 lg:flex-none lg:w-[62px] rounded-xl py-2 text-center cursor-pointer overflow-hidden transition-transform hover:-translate-y-0.5" style={v != null && !sel ? { background: `linear-gradient(to top, color-mix(in srgb, var(${v >= 0 ? '--i-up' : '--i-down'}) 14%, transparent), transparent 75%)` } : undefined}>
                 {sel && <motion.span layoutId="weekSel" className="absolute inset-0 rounded-xl" style={{ background: 'var(--i-chip)', border: '1px solid var(--i-line-2)' }} transition={{ type: 'spring', stiffness: 420, damping: 34 }} />}
                 <span className="relative block ink-label">{format(d, 'EEE')}</span>
                 <span className={`relative block text-[15px] ink-num mt-0.5 ${sel ? '' : 'ink-t2'}`}>{format(d, 'd')}</span>
                 <span className={`relative block text-[10px] ink-tnum mt-0.5 ${v == null ? 'ink-t4' : tone(v)}`}>{v == null ? '·' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(Math.round(v))}`}</span>
+                {v != null && <span className="absolute left-3 right-3 bottom-0 h-[2px] rounded-full" style={{ background: grad(v >= 0 ? 'var(--i-up)' : 'var(--i-down)', 'right') }} />}
               </button>
             );
           })}
@@ -406,10 +408,52 @@ function JournalView({ trades, journals, day, setDay, onOpen, onNew, onImport, o
         )}
       </Rise>
 
-      {/* Plan → Trades → Review */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
-        <Rise i={2} className="ink-card p-5 sm:p-6">
-          <StepTitle n="01" title="Plan" right={<span className="text-[11px] ink-t4">Before the open</span>} />
+      {/* Trades of the day */}
+      <Rise i={3} className="ink-card overflow-hidden">
+        <div className="flex items-center justify-between px-5 sm:px-6 pt-5 pb-3">
+          <div className="flex items-baseline gap-2.5"><h3 className="text-[15px]">Trades</h3>{hasTrades && <span className="text-[12px] ink-t3 ink-tnum">{dayTrades.length} · {intel.wins} won · {intel.losses} lost</span>}</div>
+          <button className="ink-btn-ghost ink-btn-sm" onClick={onNew}><Plus className="w-3 h-3" /> Add</button>
+        </div>
+        {hasTrades ? dayTrades.map((t, i) => {
+          const tc = t.pnl > 0 ? 'var(--i-up)' : t.pnl < 0 ? 'var(--i-down)' : 'var(--i-tx-4)';
+          const chips = [t.setup, ...(t.tags || []).filter(x => !['IMPORTED', 'OCR'].includes(x.toUpperCase()))].filter(Boolean) as string[];
+          return (
+            <motion.div key={t.id} role="button" tabIndex={0} onClick={() => onOpen(t)} onKeyDown={e => { if (e.key === 'Enter') onOpen(t); }} initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.35, delay: 0.12 + i * 0.04, ease: EASE }}
+              className="ink-row relative flex items-center gap-3 sm:gap-4 px-5 sm:px-6 py-3 border-t cursor-pointer" style={{ borderColor: 'var(--i-line)' }}>
+              <span className="absolute left-0 top-2.5 bottom-2.5 w-[3px] rounded-r-full" style={{ background: grad(tc, 'bottom') }} />
+              <span className="w-[52px] shrink-0"><span className="block text-[13px] ink-tnum ink-t2">{format(new Date(t.date), 'HH:mm')}</span>{t.durationMinutes != null && <span className="block text-[11px] ink-t4 ink-tnum">{fmtDuration(t.durationMinutes)}</span>}</span>
+              <span className="flex items-center gap-2 shrink-0 sm:w-[170px]"><span className="text-[13px]" style={{ fontWeight: 600 }}>{t.symbol}</span><SideChip direction={t.direction} /><span className="text-[12px] ink-t3 ink-tnum">×{t.contracts}</span></span>
+              <span className="hidden md:block text-[13px] ink-tnum ink-t2 w-[190px] shrink-0 truncate">{t.entry} <span style={{ color: tc }}>→</span> {t.exit}</span>
+              <span className="hidden sm:flex flex-1 items-center gap-1 min-w-0 overflow-hidden">
+                {chips.slice(0, 2).map(x => <span key={x} className="ink-chip truncate">{x}</span>)}
+                {chips.length > 2 && <span className="text-[11px] ink-t4 shrink-0">+{chips.length - 2}</span>}
+                {(t.mistakes?.length || 0) > 0 && <span className="ink-chip ink-chip-down shrink-0" title={t.mistakes!.join(', ')}>{t.mistakes!.length} mistake{t.mistakes!.length === 1 ? '' : 's'}</span>}
+              </span>
+              <span className="flex-1 sm:hidden" />
+              <span className={`hidden sm:block text-[12px] ink-tnum w-[60px] text-right shrink-0 ${t.rMultiple != null ? tone(t.rMultiple) : 'ink-t3'}`}>{t.rMultiple != null ? signed(t.rMultiple, 'R') : `${signed(t.ticks)}t`}</span>
+              <span className="text-right w-[104px] shrink-0">
+                <span className={`block text-[14px] ink-num ${tone(t.pnl)}`}>{money(t.pnl)}</span>
+                <span className="block h-[3px] rounded-full mt-1.5 ml-auto" style={{ width: `${Math.max(4, (Math.abs(t.pnl) / dayMax) * 100)}%`, background: grad(tc, 'left') }} />
+              </span>
+            </motion.div>
+          );
+        }) : (
+          <div className="px-5 sm:px-6 pb-6">
+            <div className="ink-well px-4 py-8 text-center">
+              <p className="text-[13px] ink-t2">Nothing logged for this day.</p>
+              <div className="flex items-center justify-center gap-2 mt-3">
+                <button className="ink-btn ink-btn-sm" onClick={onNew}><Plus className="w-3 h-3" /> Log trade</button>
+                <button className="ink-btn-ghost ink-btn-sm" onClick={onImport}><UploadCloud className="w-3 h-3" /> Import</button>
+              </div>
+            </div>
+          </div>
+        )}
+      </Rise>
+
+      {/* Plan and review */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+        <Rise i={4} className="ink-card p-5 sm:p-6">
+          <StepTitle n="Before the open" title="Plan" />
           <div className="space-y-4">
             <Field label="Bias">
               <Seg className="w-full [&>button]:flex-1" value={(form.premarketBias || '') as string} onChange={v => patch({ premarketBias: form.premarketBias === v ? '' : v }, true)} options={[["Bullish", "Bullish"], ["Neutral", "Neutral"], ["Bearish", "Bearish"]] as const} />
@@ -420,52 +464,20 @@ function JournalView({ trades, journals, day, setDay, onOpen, onNew, onImport, o
           </div>
         </Rise>
 
-        <Rise i={3} className="ink-card p-5 sm:p-6">
-          <StepTitle n="02" title="Trades" right={<button className="ink-btn-ghost ink-btn-sm" onClick={onNew}><Plus className="w-3 h-3" /> Add</button>} />
-          {hasTrades ? (
-            <div className="relative">
-              <span className="absolute left-[4px] top-3 bottom-3 w-px" style={{ background: 'var(--i-line-2)' }} />
-              <div className="space-y-1">
-                {dayTrades.map((t, i) => (
-                  <motion.button key={t.id} onClick={() => onOpen(t)} initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.35, delay: 0.12 + i * 0.04, ease: EASE }}
-                    className="ink-row w-full flex items-center gap-3 text-left rounded-xl py-2.5 pr-2.5 -mr-2.5">
-                    <span className="ink-dot" style={{ background: t.pnl >= 0 ? 'var(--i-up)' : 'var(--i-down)' }} />
-                    <span className="text-[12px] ink-tnum ink-t3 w-10 shrink-0">{format(new Date(t.date), 'HH:mm')}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[13px] truncate" style={{ fontWeight: 500 }}>{t.direction === 'LONG' ? 'Long' : 'Short'} {t.symbol} <span className="ink-t3">×{t.contracts}</span></span>
-                      <span className="block text-[11px] ink-t3 truncate">{t.setup || `${t.entry} → ${t.exit}`}{t.durationMinutes ? ` · ${fmtDuration(t.durationMinutes)}` : ''}</span>
-                    </span>
-                    <span className="text-right shrink-0">
-                      <span className={`block text-[13px] ink-num ${tone(t.pnl)}`}>{money(t.pnl)}</span>
-                      <span className="block text-[11px] ink-t3 ink-tnum">{t.rMultiple != null ? signed(t.rMultiple, 'R') : `${signed(t.ticks)}t`}</span>
-                    </span>
-                  </motion.button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="ink-well px-4 py-8 text-center">
-              <p className="text-[13px] ink-t2">Nothing logged for this day.</p>
-              <div className="flex items-center justify-center gap-2 mt-3">
-                <button className="ink-btn ink-btn-sm" onClick={onNew}><Plus className="w-3 h-3" /> Log trade</button>
-                <button className="ink-btn-ghost ink-btn-sm" onClick={onImport}><UploadCloud className="w-3 h-3" /> Import</button>
-              </div>
-            </div>
-          )}
-        </Rise>
-
-        <Rise i={4} className="ink-card p-5 sm:p-6">
-          <StepTitle n="03" title="Review" right={<SaveHint state={saveState} />} />
+        <Rise i={5} className="ink-card p-5 sm:p-6">
+          <StepTitle n="After the close" title="Review" right={<SaveHint state={saveState} />} />
           <div className="space-y-4">
             <Field label="Followed the plan?">
               <Seg className="w-full [&>button]:flex-1" value={form.planFollowed == null ? '' : form.planFollowed ? 'yes' : 'no'} onChange={v => patch({ planFollowed: v === 'yes' ? (form.planFollowed === true ? null : true) : (form.planFollowed === false ? null : false) }, true)} options={[["yes", "Yes"], ["no", "No"]] as const} />
             </Field>
             <Field label="Mood">
-              <div className="flex gap-1.5">
-                {MOODS.map(m => (
-                  <motion.button key={m} type="button" whileTap={{ scale: 0.9 }} onClick={() => patch({ mood: form.mood === m ? '' : m }, true)}
-                    className="flex-1 h-9 rounded-[10px] text-[16px] cursor-pointer transition-colors" style={{ background: form.mood === m ? 'var(--i-chip)' : 'var(--i-raised)', border: `1px solid ${form.mood === m ? 'var(--i-line-2)' : 'var(--i-line)'}`, filter: form.mood && form.mood !== m ? 'grayscale(1) opacity(.5)' : undefined }}>{m}</motion.button>
-                ))}
+              <div className="flex flex-wrap gap-1.5">
+                {MOODS.map(m => {
+                  const on = form.mood === m;
+                  return <motion.button key={m} type="button" whileTap={{ scale: 0.94 }} aria-pressed={on} onClick={() => patch({ mood: on ? '' : m }, true)}
+                    className="inline-flex items-center gap-1.5 rounded-full pl-2 pr-3 py-1.5 text-[12px] cursor-pointer transition-colors"
+                    style={{ background: on ? 'var(--i-cta)' : 'var(--i-raised)', color: on ? 'var(--i-cta-tx)' : 'var(--i-tx-2)', border: `1px solid ${on ? 'transparent' : 'var(--i-line)'}` }}><span className="text-[14px] leading-none">{m}</span>{FEELING_NAMES[m] || ''}</motion.button>;
+                })}
               </div>
             </Field>
             <Field label="What happened"><textarea className="ink-input" rows={4} value={form.review || ''} onChange={e => patch({ review: e.target.value })} placeholder="What worked, what didn't, what you saw." /></Field>

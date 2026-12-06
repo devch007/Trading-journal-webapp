@@ -21,7 +21,7 @@ const UP = 'var(--i-up)', DOWN = 'var(--i-down)';
 
 /* ───────── chart primitives ───────── */
 
-function Card({ i, title, right, children, className }: { i?: number; title: string; right?: React.ReactNode; children: React.ReactNode; className?: string }) {
+export function Card({ i, title, right, children, className }: { i?: number; title: string; right?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
     <Rise i={i} className={`ink-card p-5 sm:p-6 flex flex-col ${className || ''}`}>
       <div className="flex items-center justify-between gap-3 mb-4 min-h-[26px]"><h3 className="text-[14px]">{title}</h3>{right && <div className="text-[12px] ink-t3 ink-tnum shrink-0">{right}</div>}</div>
@@ -29,11 +29,11 @@ function Card({ i, title, right, children, className }: { i?: number; title: str
     </Rise>
   );
 }
-const Nothing = ({ children = 'Not enough data yet' }: { children?: React.ReactNode }) => <div className="h-full min-h-[120px] flex items-center justify-center text-[12px] ink-t4 text-center">{children}</div>;
+export const Nothing = ({ children = 'Not enough data yet' }: { children?: React.ReactNode }) => <div className="h-full min-h-[120px] flex items-center justify-center text-[12px] ink-t4 text-center">{children}</div>;
 
 interface Col { label: string; value: number; tip?: string; color?: string }
 /** Column chart around a zero line. Hover a column for its value. */
-function Cols({ data, height = 170, labels = true, values = false, fmt = short }: { data: Col[]; height?: number; labels?: boolean; values?: boolean; fmt?: (v: number) => string }) {
+export function Cols({ data, height = 170, labels = true, values = false, fmt = short }: { data: Col[]; height?: number; labels?: boolean; values?: boolean; fmt?: (v: number) => string }) {
   const [hover, setHover] = useState<number | null>(null);
   const pos = Math.max(0, ...data.map(d => d.value)), neg = Math.max(0, ...data.map(d => -d.value));
   const span = pos + neg || 1; const pad = values ? 16 : 4;
@@ -66,7 +66,7 @@ function Cols({ data, height = 170, labels = true, values = false, fmt = short }
 }
 
 interface Bar { label: string; value: number; tag?: string; sub?: string; color?: string }
-function HBars({ data, fmt = (v: number) => money(v, 0), labelW = 120 }: { data: Bar[]; fmt?: (v: number) => string; labelW?: number }) {
+export function HBars({ data, fmt = (v: number) => money(v, 0), labelW = 120 }: { data: Bar[]; fmt?: (v: number) => string; labelW?: number }) {
   const mx = Math.max(1, ...data.map(d => Math.abs(d.value)));
   return (
     <div className="space-y-3">
@@ -81,7 +81,7 @@ function HBars({ data, fmt = (v: number) => money(v, 0), labelW = 120 }: { data:
   );
 }
 
-function Donut({ parts, center, sub, size = 132 }: { parts: { value: number; color: string }[]; center: React.ReactNode; sub: string; size?: number }) {
+export function Donut({ parts, center, sub, size = 132 }: { parts: { value: number; color: string }[]; center: React.ReactNode; sub: string; size?: number }) {
   const r = 40, c = 2 * Math.PI * r; const total = parts.reduce((s, p) => s + p.value, 0) || 1;
   let acc = 0;
   const gid = `dn${useId().replace(/:/g, '')}`;
@@ -98,11 +98,11 @@ function Donut({ parts, center, sub, size = 132 }: { parts: { value: number; col
   );
 }
 
-const Key = ({ color, label, value }: { color: string; label: string; value: string }) => (
+export const Key = ({ color, label, value }: { color: string; label: string; value: string }) => (
   <div className="flex items-center justify-between gap-3 text-[12.5px]"><span className="inline-flex items-center gap-2 ink-t2"><i className="w-2 h-2 rounded-full" style={{ background: color }} />{label}</span><span className="ink-num">{value}</span></div>
 );
 
-function Kpi({ label, value, cls }: { label: string; value: string; cls?: string }) {
+export function Kpi({ label, value, cls }: { label: string; value: string; cls?: string }) {
   return <div className="ink-well px-3 py-2.5 min-w-[88px]"><div className="text-[11px] ink-t3">{label}</div><div className={`text-[15px] ink-num mt-0.5 ${cls || ''}`}>{value}</div></div>;
 }
 
