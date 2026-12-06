@@ -53,16 +53,10 @@ export function useKeyboardShortcuts() {
         navigate('/accounts');
       } else if (e.key === '5') {
         e.preventDefault();
-        navigate('/journal');
-      } else if (e.key === '6') {
-        e.preventDefault();
-        navigate('/strategies');
-      } else if (e.key === '7') {
-        e.preventDefault();
         navigate('/goals');
-      } else if (e.key === '8') {
+      } else if (e.key === '9') {
         e.preventDefault();
-        navigate('/investments');
+        navigate('/settings');
       } else if (e.key === '0') {
         e.preventDefault();
         navigate('/futures');

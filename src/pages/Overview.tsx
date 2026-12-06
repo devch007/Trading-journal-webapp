@@ -213,7 +213,7 @@ export function Overview() {
                     <span className="ink-label">Today</span>
                     <div className={`text-[32px] ink-num leading-none mt-3 ${todayRows.length ? tone(todayNet) : "ink-t4"}`}>{todayRows.length ? <CountUp value={todayNet} format={v => money(v)} /> : "$0.00"}</div>
                     <p className="text-[12px] ink-t3 mt-2.5">{todayRows.length ? `${todayRows.length} trade${todayRows.length === 1 ? "" : "s"} · ${todayRows.filter(t => t.pnl > 0).length} won` : "No trades yet today."}</p>
-                    <button className="ink-btn-ghost ink-btn-sm mt-4" onClick={() => navigate(fut.length && src !== "cfd" ? "/futures" : "/journal")}>Open journal <ArrowUpRight className="w-3 h-3" /></button>
+                    <button className="ink-btn-ghost ink-btn-sm mt-4" onClick={() => navigate(fut.length && src !== "cfd" ? "/futures" : "/trades")}>Open journal <ArrowUpRight className="w-3 h-3" /></button>
                   </Rise>
                   <Card i={3} title="This week" right={<span className={`ink-num ${tone(weekNet)}`}>{weekNet ? money(weekNet, 0) : "—"}</span>}>
                     <Cols data={week.map(d => ({ label: format(d, "EEEEE"), tip: format(d, "EEE, MMM d"), value: allDays.get(dk(d))?.pnl || 0 }))} height={104} />

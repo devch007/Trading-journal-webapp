@@ -15,16 +15,11 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 const Dashboard = lazy(() => import('./pages/Overview').then(m => ({ default: m.Overview })));
 const Accounts = lazy(() => import('./pages/Accounts').then(m => ({ default: m.Accounts })));
 const Trades = lazy(() => import('./pages/Trades').then(m => ({ default: m.Trades })));
-const Journal = lazy(() => import('./pages/Journal').then(m => ({ default: m.Journal })));
 const Futures = lazy(() => import('./pages/Futures').then(m => ({ default: m.Futures })));
 const AIEngine = lazy(() => import('./pages/Coach').then(m => ({ default: m.Coach })));
-const PreTradeCheckout = lazy(() => import('./pages/PreTradeCheckout').then(m => ({ default: m.PreTradeCheckout })));
 const Profile = lazy(() => import('./pages/Profile').then(m => ({ default: m.Profile })));
 const Settings = lazy(() => import('./pages/Settings').then(m => ({ default: m.Settings })));
-const Strategies = lazy(() => import('./pages/Strategies').then(m => ({ default: m.Strategies })));
-const StrategyDetail = lazy(() => import('./pages/StrategyDetail').then(m => ({ default: m.StrategyDetail })));
 const Goals = lazy(() => import('./pages/Goals').then(m => ({ default: m.Goals })));
-const Investments = lazy(() => import('./pages/Investments').then(m => ({ default: m.Investments })));
 const Login = lazy(() => import('./pages/Login').then(m => ({ default: m.Login })));
 const Onboarding = lazy(() => import('./pages/Onboarding').then(m => ({ default: m.Onboarding })));
 
@@ -83,14 +78,10 @@ export default function App() {
                     <Route path="accounts" element={<Accounts />} />
                     <Route path="trades" element={<Trades />} />
                     <Route path="ai-engine" element={<AIEngine />} />
-                    <Route path="checkout" element={<PreTradeCheckout />} />
-                    <Route path="journal" element={<Journal />} />
                     <Route path="futures" element={<Futures />} />
-                    <Route path="strategies" element={<Strategies />} />
-                    <Route path="strategies/:id" element={<StrategyDetail />} />
-                    <Route path="investments" element={<Investments />} />
                     <Route path="settings" element={<Settings />} />
                     <Route path="profile" element={<Profile />} />
+                    <Route path="*" element={<Navigate to="/dashboard" replace />} />
                   </Route>
                 </Routes>
               </Suspense>

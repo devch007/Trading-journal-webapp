@@ -1,55 +1,31 @@
 import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Sun, Moon } from 'lucide-react';
 
+const apply = (dark: boolean) => {
+  document.documentElement.classList.toggle('dark', dark);
+  document.documentElement.classList.toggle('light', !dark);
+};
+
 export function ThemeToggle() {
-  const [isDark, setIsDark] = useState(() => {
-    if (typeof window !== 'undefined') {
-      if (localStorage.theme === 'dark') return true;
-      if (localStorage.theme === 'light') return false;
-      return false; // Default to sleek light mode as requested
-    }
-    return false;
-  });
+  const [isDark, setIsDark] = useState(() => typeof window !== 'undefined' && localStorage.theme === 'dark');
 
-  useEffect(() => {
-    const isDarkTheme = localStorage.theme === 'dark';
-    setIsDark(isDarkTheme);
-    
-    if (isDarkTheme) {
-      document.documentElement.classList.add('dark');
-      document.documentElement.classList.remove('light');
-    } else {
-      document.documentElement.classList.remove('dark');
-      document.documentElement.classList.add('light');
-    }
-  }, []);
+  useEffect(() => { apply(localStorage.theme === 'dark'); }, []);
 
-  const toggleTheme = () => {
-    const nextDark = !isDark;
-    setIsDark(nextDark);
-    const newTheme = nextDark ? 'dark' : 'light';
-    localStorage.setItem('theme', newTheme);
-    
-    if (nextDark) {
-      document.documentElement.classList.add('dark');
-      document.documentElement.classList.remove('light');
-    } else {
-      document.documentElement.classList.remove('dark');
-      document.documentElement.classList.add('light');
-    }
+  const toggle = () => {
+    const next = !isDark;
+    setIsDark(next);
+    localStorage.setItem('theme', next ? 'dark' : 'light');
+    apply(next);
   };
 
   return (
-    <button
-      onClick={toggleTheme}
-      className="p-2 rounded-xl border border-gray-200/80 dark:border-neutral-800 bg-white dark:bg-[#16181f] hover:bg-gray-50 dark:hover:bg-neutral-800 text-gray-700 dark:text-gray-300 transition-all shadow-2xs"
-      title={`Switch to ${isDark ? 'Light' : 'Dark'} mode`}
-    >
-      {isDark ? (
-        <Sun className="w-4 h-4 text-amber-500 hover:rotate-45 transition-transform" />
-      ) : (
-        <Moon className="w-4 h-4 text-slate-700 dark:text-slate-200 hover:-rotate-12 transition-transform" />
-      )}
+    <button onClick={toggle} className="ink-icon-btn border overflow-hidden" style={{ borderColor: 'var(--i-line)', background: 'var(--i-panel)' }} title={`Switch to ${isDark ? 'light' : 'dark'} mode`} aria-label="Switch theme">
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span key={isDark ? 'sun' : 'moon'} initial={{ y: 10, opacity: 0, rotate: -40 }} animate={{ y: 0, opacity: 1, rotate: 0 }} exit={{ y: -10, opacity: 0, rotate: 40 }} transition={{ duration: 0.22 }} className="inline-flex">
+          {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+        </motion.span>
+      </AnimatePresence>
     </button>
   );
 }

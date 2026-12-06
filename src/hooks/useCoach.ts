@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { getAiApiKey } from '../lib/aiVision';
+import { play } from '../lib/sound';
 import { useAuth } from '../contexts/AuthContext';
 import { coachSystemPrompt, findInsights, normalize, type CoachData } from '../lib/coachContext';
 
@@ -30,6 +31,7 @@ export function useCoach(data: CoachData) {
     const history = ref.current.filter(m => !m.error).slice(-10);
     setMessages(m => [...m, { id: `u${Date.now()}`, role: 'user', content: q, at: Date.now() }]);
     setBusy(true);
+    play('send');
     let reply = '', error = '';
     try {
       const { data: s } = await supabase.auth.getSession();
@@ -55,6 +57,7 @@ export function useCoach(data: CoachData) {
       error = 'Could not reach the coach. Check your connection and try again.';
     }
     setMessages(m => [...m, { id: `a${Date.now()}`, role: 'ai', content: reply || error, at: Date.now(), error: !reply }]);
+    play(reply ? 'receive' : 'error');
     setBusy(false);
   }, [busy, data]);
 
