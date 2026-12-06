@@ -175,29 +175,47 @@ export function drawCard(canvas: HTMLCanvasElement, t: ShareTrade, o: CardOption
   // with a picture, that side takes the picture's own colour instead of plain black
   const BG = o.photo && o.photoW && o.photoH ? tintOf(o.photo) : '11,10,18';
   ctx.fillStyle = `rgb(${BG})`; ctx.fillRect(0, 0, W, H);
-  if (BG !== '11,10,18') glow(ctx, 0, 0, W * 0.28, `rgb(${BG.split(',').map(v => Math.min(255, Number(v) * 2.4 + 14)).join(',')})`, 0.55);
   if (o.photo && o.photoW && o.photoH) {
-    // where the picture goes: the right side when wide, the lower right when portrait
+    // frosted glass: the whole card is the picture, blurred and tinted with its own colour, so the words read anywhere.
+    // Shrinking the picture to a few pixels and stretching it back blurs it in every browser.
+    const tiny = document.createElement('canvas'); tiny.width = 28; tiny.height = Math.max(8, Math.round(28 * H / W));
+    const tc = tiny.getContext('2d');
+    if (tc) {
+      const cs = Math.max(tiny.width / o.photoW, tiny.height / o.photoH);
+      tc.imageSmoothingQuality = 'high';
+      tc.drawImage(o.photo, (tiny.width - o.photoW * cs) / 2, (tiny.height - o.photoH * cs) / 2, o.photoW * cs, o.photoH * cs);
+      ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(tiny, -W * 0.04, -H * 0.04, W * 1.08, H * 1.08); ctx.restore();
+    }
+    ctx.fillStyle = `rgba(${BG},${0.62 + 0.28 * dim})`; ctx.fillRect(0, 0, W, H);
+
+    // the sharp picture: the right side when wide, the lower right when portrait, its edges dissolving into the glass
     const [ax, ay, fx, fy] = o.shape === 'wide' ? [0.3, 0, 0.3, 0] : o.shape === 'square' ? [0.36, 0.14, 0.24, 0.16] : [0.34, 0.42, 0.3, 0.16];
     const rx = W * ax, ry = H * ay, rw = W - rx, rh = H - ry;
     const sc = Math.max(rw / o.photoW, rh / o.photoH) * Math.max(1, o.zoom ?? 1), w = o.photoW * sc, h = o.photoH * sc;
-    ctx.save(); round(ctx, 24, 24, W - 48, H - 48, 44); ctx.clip(); ctx.beginPath(); ctx.rect(rx, ry, rw, rh); ctx.clip();
-    ctx.drawImage(o.photo, rx - (w - rw) * (o.px ?? 0.5), ry - (h - rh) * (o.py ?? 0.5), w, h);
-    ctx.fillStyle = `rgba(${BG},${0.45 * dim})`; ctx.fillRect(rx, ry, rw, rh);
-    ctx.restore();
-    // the picture's edges melt into the dark side
-    let g = ctx.createLinearGradient(rx, 0, rx + W * fx, 0);
-    g.addColorStop(0, `rgba(${BG},1)`); g.addColorStop(0.4, `rgba(${BG},${0.5 + 0.3 * dim})`); g.addColorStop(1, `rgba(${BG},0)`);
-    ctx.fillStyle = g; ctx.fillRect(rx - 1, ry - 1, W * fx + 1, rh + 1);
-    if (fy) {
-      g = ctx.createLinearGradient(0, ry, 0, ry + H * fy);
-      g.addColorStop(0, `rgba(${BG},1)`); g.addColorStop(0.4, `rgba(${BG},${0.5 + 0.3 * dim})`); g.addColorStop(1, `rgba(${BG},0)`);
-      ctx.fillStyle = g; ctx.fillRect(rx - 1, ry - 1, rw + 1, H * fy + 1);
+    const layer = document.createElement('canvas'); layer.width = W; layer.height = H;
+    const lc = layer.getContext('2d');
+    if (lc) {
+      lc.save(); lc.beginPath(); lc.rect(rx, ry, rw, rh); lc.clip();
+      lc.drawImage(o.photo, rx - (w - rw) * (o.px ?? 0.5), ry - (h - rh) * (o.py ?? 0.5), w, h);
+      lc.fillStyle = `rgba(${BG},${0.45 * dim})`; lc.fillRect(rx, ry, rw, rh);
+      // a little shade behind the date and the footer
+      let g = lc.createLinearGradient(0, ry, 0, H);
+      g.addColorStop(0, `rgba(${BG},${fy ? 0 : 0.12 + 0.3 * dim})`); g.addColorStop(0.2, `rgba(${BG},0)`); g.addColorStop(0.8, `rgba(${BG},0)`); g.addColorStop(1, `rgba(${BG},${0.2 + 0.4 * dim})`);
+      lc.fillStyle = g; lc.fillRect(rx, ry, rw, rh);
+      lc.restore();
+      // rub out the left (and top) edge so the blurred card shows through
+      lc.globalCompositeOperation = 'destination-out';
+      g = lc.createLinearGradient(rx, 0, rx + W * fx, 0);
+      g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.35, 'rgba(0,0,0,.7)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      lc.fillStyle = g; lc.fillRect(rx - 1, ry - 1, W * fx + 1, rh + 1);
+      if (fy) {
+        g = lc.createLinearGradient(0, ry, 0, ry + H * fy);
+        g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.35, 'rgba(0,0,0,.7)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        lc.fillStyle = g; lc.fillRect(rx - 1, ry - 1, rw + 1, H * fy + 1);
+      }
+      ctx.save(); round(ctx, 24, 24, W - 48, H - 48, 44); ctx.clip(); ctx.drawImage(layer, 0, 0); ctx.restore();
     }
-    // a little shade behind the date and the footer
-    g = ctx.createLinearGradient(0, ry, 0, H);
-    g.addColorStop(0, `rgba(${BG},${fy ? 0 : 0.12 + 0.3 * dim})`); g.addColorStop(0.2, `rgba(${BG},0)`); g.addColorStop(0.8, `rgba(${BG},0)`); g.addColorStop(1, `rgba(${BG},${0.2 + 0.4 * dim})`);
-    ctx.fillStyle = g; ctx.fillRect(rx, ry, rw, rh);
   } else paintScene(ctx, W, H, o.scene, moodOf(t.pnl), W * 0.72, H * 0.6, Math.min(W, H) * 0.24);
   ctx.textBaseline = 'middle';
 
