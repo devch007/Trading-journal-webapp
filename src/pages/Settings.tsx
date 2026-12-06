@@ -1,103 +1,98 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { TopBar } from '../lib/TopBar';
-import { motion } from 'motion/react';
+import { motion, AnimatePresence, MotionConfig } from 'motion/react';
+import { Link } from 'react-router-dom';
+import {
+  SlidersHorizontal, BarChart2, Globe, Mail, Bell, ScanLine, Keyboard, Database,
+  Check, Send, Loader2, Eye, EyeOff, Download, RotateCcw, LogOut, Trash2, User,
+} from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useAccountContext } from '../contexts/AccountContext';
-import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useTrades } from '../hooks/useTrades';
-import {
-  Palette, Globe, BarChart2, Bell, Shield, Download, Trash2,
-  Check, ChevronRight, Monitor, Zap, BookOpen, DollarSign,
-  SlidersHorizontal, Clock, RefreshCw, AlertTriangle, Eye,
-  Keyboard, Database, FileText, LogOut, Info, Sun, Moon,
-  Mail, Send
-} from 'lucide-react';
+import { ThemeToggle } from '../components/ThemeToggle';
+import { PageHeader, Modal, Toggle, Seg, Rise, EASE } from '../components/futures/ui';
+import { play, soundEnabled, setSoundEnabled } from '../lib/sound';
+import { getAiApiKey, setAiApiKey, getGeminiApiKey, setGeminiApiKey } from '../lib/aiVision';
 
-// ─── Reusable Components ─────────────────────────────────────────────────────
+// ─── Building blocks ─────────────────────────────────────────────────────────
 
-function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+/** One setting: label and a one-line explanation on the left, the control on the right */
+function Row({ label, hint, children, stack = false, danger = false }: { label: React.ReactNode; hint?: React.ReactNode; children?: React.ReactNode; stack?: boolean; danger?: boolean }) {
   return (
-    <button
-      onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-5 w-9 items-center rounded-full transition-all focus:outline-none cursor-pointer ${
-        checked ? 'bg-blue-600' : 'bg-gray-200 dark:bg-neutral-700'
-      }`}
-    >
-      <span
-        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform shadow-xs ${
-          checked ? 'translate-x-[18px]' : 'translate-x-1'
-        }`}
-      />
-    </button>
-  );
-}
-
-function SettingsSection({ title, icon: Icon, children }: { title: string; icon: any; children: React.ReactNode }) {
-  return (
-    <div className="bg-white dark:bg-[#16181f] rounded-3xl border border-gray-200/80 dark:border-neutral-800/80 shadow-2xs overflow-hidden">
-      <div className="flex items-center gap-3 px-6 py-4 border-b border-gray-100 dark:border-neutral-800">
-        <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/40 flex items-center justify-center text-blue-600 dark:text-blue-400">
-          <Icon className="w-4 h-4" />
-        </div>
-        <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{title}</h2>
+    <div className={`flex justify-between gap-3 sm:gap-6 py-4 border-t first:border-t-0 ${stack ? 'flex-col sm:flex-row sm:items-center' : 'items-center'}`} style={{ borderColor: 'var(--i-line)' }}>
+      <div className="min-w-0">
+        <p className="text-[13px]" style={{ color: danger ? 'var(--i-down)' : 'var(--i-tx)', fontWeight: 500 }}>{label}</p>
+        {hint && <p className="text-[12px] ink-t3 mt-0.5">{hint}</p>}
       </div>
-      <div className="flex flex-col divide-y divide-gray-100 dark:divide-neutral-800/60">
-        {children}
-      </div>
+      {children && <div className={`shrink-0 ${stack ? 'max-sm:w-full' : ''}`}>{children}</div>}
     </div>
   );
 }
 
-function SettingRow({ icon: Icon, label, description, toggle, checked, onToggle, action, danger = false }: any) {
+function Section({ title, sub, children }: { title: string; sub?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className={`flex items-center justify-between px-6 py-3.5 transition-colors ${danger ? 'hover:bg-rose-50/50 dark:hover:bg-rose-950/20' : 'hover:bg-gray-50/60 dark:hover:bg-neutral-800/30'}`}>
-      <div className="flex items-center gap-3.5">
-        <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${danger ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/40' : 'bg-gray-50 text-gray-500 dark:bg-neutral-800 dark:text-gray-400'}`}>
-          <Icon className="w-4 h-4" />
-        </div>
-        <div className="flex flex-col">
-          <span className={`text-xs font-semibold ${danger ? 'text-rose-600 dark:text-rose-400' : 'text-gray-900 dark:text-white'}`}>{label}</span>
-          <span className="text-[11px] text-gray-400 font-normal">{description}</span>
-        </div>
-      </div>
-      {toggle !== undefined ? (
-        <Toggle checked={checked} onChange={onToggle} />
-      ) : action ? (
-        action
-      ) : (
-        <ChevronRight className="w-4 h-4 text-gray-400" />
-      )}
-    </div>
+    <section className="ink-card p-5 sm:p-6">
+      <h2 className="text-[14px]">{title}</h2>
+      {sub && <p className="text-[12.5px] ink-t3 mt-1 max-w-[60ch]">{sub}</p>}
+      <div className="mt-3">{children}</div>
+    </section>
   );
 }
 
-function SelectRow({ icon: Icon, label, description, options, value, onChange }: any) {
+function Pick({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: readonly (readonly [string, string])[] }) {
   return (
-    <div className="flex items-center justify-between px-6 py-3.5 hover:bg-gray-50/60 dark:hover:bg-neutral-800/30 transition-colors">
-      <div className="flex items-center gap-3.5">
-        <div className="w-8 h-8 rounded-xl bg-gray-50 text-gray-500 dark:bg-neutral-800 dark:text-gray-400 flex items-center justify-center">
-          <Icon className="w-4 h-4" />
-        </div>
-        <div className="flex flex-col">
-          <span className="text-xs font-semibold text-gray-900 dark:text-white">{label}</span>
-          <span className="text-[11px] text-gray-400 font-normal">{description}</span>
-        </div>
-      </div>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="bg-gray-50 dark:bg-neutral-800 border border-gray-200/90 dark:border-neutral-700 text-gray-900 dark:text-white text-xs font-medium rounded-xl px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-black/10 dark:focus:ring-white/20 transition-all cursor-pointer shadow-2xs"
-      >
-        {options.map((opt: any) => (
-          <option key={opt.value} value={opt.value} className="bg-white dark:bg-[#16181f] text-gray-900 dark:text-white">{opt.label}</option>
-        ))}
+    <div className="w-full sm:w-[230px]">
+      <select aria-label={label} className="ink-input" value={value} onChange={e => onChange(e.target.value)}>
+        {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
     </div>
   );
 }
 
-// ─── Main Settings Page ───────────────────────────────────────────────────────
+/** An API key kept in this browser only */
+function KeyField({ label, hint, placeholder, read, write, onSaved }: { label: string; hint: string; placeholder: string; read: () => string; write: (k: string) => void; onSaved: () => void }) {
+  const [stored, setStored] = useState(read);
+  const [val, setVal] = useState(read);
+  const [show, setShow] = useState(false);
+  const dirty = val.trim() !== stored;
+
+  const save = () => {
+    write(val);
+    const now = read();
+    setStored(now); setVal(now);
+    play('success'); onSaved();
+  };
+  const remove = () => {
+    write('');
+    const now = read();
+    setStored(now); setVal(now);
+    onSaved();
+  };
+
+  return (
+    <div className="py-4 border-t first:border-t-0" style={{ borderColor: 'var(--i-line)' }}>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-[13px]" style={{ color: 'var(--i-tx)', fontWeight: 500 }}>{label}</p>
+        <span className={`ink-chip ${stored ? 'ink-chip-up' : ''}`}>{stored ? 'Saved on this device' : 'Not set'}</span>
+      </div>
+      <p className="text-[12px] ink-t3 mt-0.5">{hint}</p>
+      <form className="flex flex-col sm:flex-row gap-2 mt-3" onSubmit={e => { e.preventDefault(); if (dirty) save(); }}>
+        <div className="relative flex-1 min-w-0">
+          <input className="ink-input ink-mono !pr-10" type={show ? 'text' : 'password'} value={val} onChange={e => setVal(e.target.value)} placeholder={placeholder} aria-label={label} autoComplete="off" spellCheck={false} />
+          <button type="button" className="ink-icon-btn !w-7 !h-7 absolute right-1.5 top-1/2 -translate-y-1/2" onClick={() => setShow(s => !s)} aria-label={show ? 'Hide key' : 'Show key'}>
+            {show ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+        <div className="flex gap-2">
+          <button type="submit" className="ink-btn flex-1 sm:flex-none" disabled={!dirty}>Save</button>
+          {stored && <button type="button" className="ink-btn-ghost flex-1 sm:flex-none" onClick={remove}>Remove</button>}
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// ─── Preferences ─────────────────────────────────────────────────────────────
 
 const PREFS_KEY = 'app_preferences';
 
@@ -113,8 +108,6 @@ const DEFAULT_PREFS = {
   showPnlOnDash: true,
   compactMode: false,
   animationsEnabled: true,
-  soundEffects: false,
-  autoSave: true,
   confirmBeforeDelete: true,
   journalReminder: true,
   weeklyReport: true,
@@ -122,11 +115,40 @@ const DEFAULT_PREFS = {
   sessionAlerts: true,
 };
 
+const SECTIONS = [
+  ['general', 'General', SlidersHorizontal],
+  ['trading', 'Trading', BarChart2],
+  ['region', 'Region', Globe],
+  ['email', 'Email', Mail],
+  ['alerts', 'Alerts', Bell],
+  ['ai', 'Screenshots', ScanLine],
+  ['keys', 'Shortcuts', Keyboard],
+  ['data', 'Data', Database],
+] as const;
+type SectionId = typeof SECTIONS[number][0];
+
+const isDark = () => typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
+const MOD = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl';
+
+const SHORTCUTS: { action: string; keys: string[] }[] = [
+  { action: 'Search and jump anywhere', keys: [MOD, 'K'] },
+  { action: 'Log a trade', keys: ['N'] },
+  { action: 'Collapse the sidebar', keys: ['['] },
+  { action: 'Overview', keys: ['1'] },
+  { action: 'CFD trades', keys: ['2'] },
+  { action: 'Coach', keys: ['3'] },
+  { action: 'Accounts', keys: ['4'] },
+  { action: 'Goals', keys: ['5'] },
+  { action: 'Futures journal', keys: ['0'] },
+  { action: 'Settings', keys: ['9'] },
+];
+
 export function Settings() {
   const { user, logout } = useAuth();
-  const { selectedAccount, accounts } = useAccountContext();
+  const { accounts } = useAccountContext();
   const { trades: allTrades } = useTrades();
-  const navigate = useNavigate();
+
+  const [section, setSection] = useState<SectionId>('general');
 
   const [prefs, setPrefs] = useState<Record<string, any>>(() => {
     try {
@@ -136,6 +158,34 @@ export function Settings() {
   });
 
   const [savedAnim, setSavedAnim] = useState(false);
+  const flashSaved = () => {
+    setSavedAnim(true);
+    setTimeout(() => setSavedAnim(false), 1800);
+  };
+
+  // Theme: the same switch as the button in the header, kept in step with it
+  const [dark, setDark] = useState(isDark);
+  const [themeKey, setThemeKey] = useState(0);
+  useEffect(() => {
+    const obs = new MutationObserver(() => setDark(isDark()));
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => obs.disconnect();
+  }, []);
+  const setTheme = (next: 'dark' | 'light') => {
+    localStorage.setItem('theme', next);
+    document.documentElement.classList.toggle('dark', next === 'dark');
+    document.documentElement.classList.toggle('light', next !== 'dark');
+    setThemeKey(k => k + 1);
+    update('theme', next);
+  };
+
+  // Sounds: shared with the speaker button in the sidebar
+  const [sound, setSound] = useState(soundEnabled);
+  useEffect(() => {
+    const onSound = (e: Event) => setSound(!!(e as CustomEvent).detail);
+    window.addEventListener('tradex-sound', onSound);
+    return () => window.removeEventListener('tradex-sound', onSound);
+  }, []);
 
   // Email Notification Settings State
   const [emailSettings, setEmailSettings] = useState({
@@ -191,8 +241,7 @@ export function Settings() {
   const updateEmailSetting = async (key: string, val: any) => {
     const updated = { ...emailSettings, [key]: val };
     setEmailSettings(updated);
-    setSavedAnim(true);
-    setTimeout(() => setSavedAnim(false), 1800);
+    flashSaved();
 
     if (user?.id) {
       try {
@@ -220,7 +269,7 @@ export function Settings() {
       const token = sessionData?.session?.access_token;
 
       if (!token) {
-        throw new Error('Please sign in to send a test summary email.');
+        throw new Error('Sign in to send a test email.');
       }
 
       // Filter today's trades on client as direct source of truth
@@ -284,30 +333,33 @@ export function Settings() {
       }
 
       if (!response.ok || !resData.success) {
-        throw new Error(resData.error || `Failed to dispatch test email (HTTP ${response.status})`);
+        throw new Error(resData.error || `The test email could not be sent (HTTP ${response.status})`);
       }
 
       setTestStatusMsg({
         type: 'success',
-        text: `Preview email sent successfully to ${user?.email || 'your email'}!`,
+        text: `Test email sent to ${user?.email || 'your email'}.`,
       });
       setTestCooldown(60); // 60s cooldown
+      play('success');
     } catch (err: any) {
       setTestStatusMsg({
         type: 'error',
-        text: err.message || 'Error triggering test email. Check server configuration.',
+        text: err.message || 'The test email could not be sent.',
       });
+      play('error');
     } finally {
       setIsSendingTest(false);
     }
   };
 
   const update = (key: string, val: any) => {
-    const updated = { ...prefs, [key]: val };
-    setPrefs(updated);
-    localStorage.setItem(PREFS_KEY, JSON.stringify(updated));
-    setSavedAnim(true);
-    setTimeout(() => setSavedAnim(false), 1800);
+    setPrefs(prev => {
+      const updated = { ...prev, [key]: val };
+      localStorage.setItem(PREFS_KEY, JSON.stringify(updated));
+      return updated;
+    });
+    flashSaved();
   };
 
   const accountSummary = useMemo(() => {
@@ -327,448 +379,279 @@ export function Settings() {
     const a = document.createElement('a');
     a.href = url; a.download = `tradex_settings_${new Date().toISOString().slice(0, 10)}.json`;
     a.click(); URL.revokeObjectURL(url);
+    play('success');
   };
 
   const handleResetPrefs = () => {
     setPrefs(DEFAULT_PREFS);
     localStorage.removeItem(PREFS_KEY);
-    setSavedAnim(true);
-    setTimeout(() => setSavedAnim(false), 1800);
+    flashSaved();
+  };
+
+  // Delete all trades
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteText, setDeleteText] = useState('');
+  const handleDeleteAll = async () => {
+    if (!user?.id || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const { error } = await supabase.from('trades').delete().eq('user_id', user.id);
+      if (error) throw error;
+      play('success');
+      window.location.reload();
+    } catch (err: any) {
+      setDeleteError(err?.message || 'The trades could not be deleted.');
+      play('error');
+      setDeleting(false);
+    }
+  };
+
+  const testBusy = isSendingTest || testCooldown > 0;
+
+  const body: Record<SectionId, React.ReactNode> = {
+    general: (
+      <Section title="General" sub="How TradeX looks and sounds on this device.">
+        <Row label="Theme" hint="Dark is black with bright text. Light is for daylight.">
+          <Seg value={dark ? 'dark' : 'light'} onChange={setTheme} options={[['dark', 'Dark'], ['light', 'Light']] as const} />
+        </Row>
+        <Row label="Sounds" hint="Quiet taps and chimes when you press, save or get a reply.">
+          <Toggle on={sound} onChange={v => { setSound(v); setSoundEnabled(v); }} label="Sounds" />
+        </Row>
+        <Row label="Compact mode" hint="Tighter spacing to fit more on screen.">
+          <Toggle on={!!prefs.compactMode} onChange={v => update('compactMode', v)} label="Compact mode" />
+        </Row>
+        <Row label="Animations" hint="Small transitions as things appear and move.">
+          <Toggle on={!!prefs.animationsEnabled} onChange={v => update('animationsEnabled', v)} label="Animations" />
+        </Row>
+        <Row label="Profile" hint="Your name, contact details and default risk.">
+          <Link to="/profile" className="ink-btn-ghost"><User className="w-3.5 h-3.5" />Open profile</Link>
+        </Row>
+      </Section>
+    ),
+
+    trading: (
+      <Section title="Trading" sub="Defaults for logging trades and reading your results.">
+        <Row stack label="Currency" hint="The currency your results are shown in.">
+          <Pick label="Currency" value={prefs.defaultCurrency} onChange={v => update('defaultCurrency', v)} options={[
+            ['USD', 'USD · US dollar'], ['EUR', 'EUR · Euro'], ['GBP', 'GBP · British pound'], ['INR', 'INR · Indian rupee'], ['JPY', 'JPY · Japanese yen'],
+          ]} />
+        </Row>
+        <Row stack label="Default risk to reward" hint="Filled in for you when you log a trade.">
+          <Seg value={String(prefs.defaultRR)} onChange={v => update('defaultRR', v)} options={[['1', '1:1'], ['1.5', '1:1.5'], ['2', '1:2'], ['3', '1:3']] as const} />
+        </Row>
+        <Row stack label="Position size" hint="Show size in lots (1.00) or units (100,000).">
+          <Seg value={String(prefs.lotSizeDisplay)} onChange={v => update('lotSizeDisplay', v)} options={[['lots', 'Lots'], ['units', 'Units']] as const} />
+        </Row>
+        <Row stack label="Equity chart style" hint="How the equity curve is drawn.">
+          <Seg value={String(prefs.chartStyle)} onChange={v => update('chartStyle', v)} options={[['area', 'Area'], ['line', 'Line'], ['bar', 'Bars']] as const} />
+        </Row>
+        <Row stack label="Equity chart period" hint="The range the equity chart opens on.">
+          <Seg value={String(prefs.equityPeriod)} onChange={v => update('equityPeriod', v)} options={[['1D', 'Day'], ['1W', 'Week'], ['1M', 'Month'], ['ALL', 'All']] as const} />
+        </Row>
+        <Row label="Show P&L on the overview" hint="Turn off to hide money figures at a glance.">
+          <Toggle on={!!prefs.showPnlOnDash} onChange={v => update('showPnlOnDash', v)} label="Show P&L on the overview" />
+        </Row>
+        <Row label="Confirm before deleting" hint="Ask first whenever you delete a trade.">
+          <Toggle on={!!prefs.confirmBeforeDelete} onChange={v => update('confirmBeforeDelete', v)} label="Confirm before deleting" />
+        </Row>
+      </Section>
+    ),
+
+    region: (
+      <Section title="Region" sub="Time and date conventions.">
+        <Row stack label="Time zone" hint="Used to tag sessions and show dates.">
+          <Pick label="Time zone" value={prefs.timezone} onChange={v => update('timezone', v)} options={[
+            ['auto', 'Detect automatically'], ['UTC', 'UTC'], ['America/New_York', 'New York'], ['Europe/London', 'London'], ['Asia/Tokyo', 'Tokyo'], ['Asia/Kolkata', 'India'],
+          ]} />
+        </Row>
+        <Row stack label="Date format" hint="How dates are written across the app.">
+          <Pick label="Date format" value={prefs.dateFormat} onChange={v => update('dateFormat', v)} options={[
+            ['MM/DD/YYYY', 'MM/DD/YYYY'], ['DD/MM/YYYY', 'DD/MM/YYYY'], ['YYYY-MM-DD', 'YYYY-MM-DD'],
+          ]} />
+        </Row>
+      </Section>
+    ),
+
+    email: (
+      <Section title="Email" sub={<>Summaries are sent to <span className="ink-mono" style={{ color: 'var(--i-tx-2)' }}>{user?.email || 'no email on file'}</span>.</>}>
+        <Row label="Daily summary" hint="An evening email with your P&L, stats and coach notes.">
+          <Toggle on={emailSettings.daily_summary_enabled} onChange={v => updateEmailSetting('daily_summary_enabled', v)} label="Daily summary" />
+        </Row>
+        <Row stack label="Send at" hint="The local time your daily summary goes out.">
+          <Pick label="Send at" value={emailSettings.daily_summary_time} onChange={v => updateEmailSetting('daily_summary_time', v)} options={[
+            ['18:00', '6:00 pm'], ['19:00', '7:00 pm'], ['20:00', '8:00 pm'], ['21:00', '9:00 pm'], ['22:00', '10:00 pm'], ['23:00', '11:00 pm'],
+          ]} />
+        </Row>
+        <Row stack label="Summary time zone" hint="Decides which trades count as today and when the email is sent.">
+          <Pick label="Summary time zone" value={emailSettings.timezone} onChange={v => updateEmailSetting('timezone', v)} options={[
+            ['Asia/Kolkata', 'Kolkata (IST)'],
+            ['UTC', 'UTC'],
+            ['America/New_York', 'New York (ET)'],
+            ['America/Chicago', 'Chicago (CT)'],
+            ['America/Los_Angeles', 'Los Angeles (PT)'],
+            ['Europe/London', 'London (GMT/BST)'],
+            ['Europe/Frankfurt', 'Frankfurt (CET)'],
+            ['Asia/Dubai', 'Dubai (GST)'],
+            ['Asia/Singapore', 'Singapore (SGT)'],
+            ['Asia/Tokyo', 'Tokyo (JST)'],
+            ['Australia/Sydney', 'Sydney (AET)'],
+          ]} />
+        </Row>
+        <Row label="Weekly review" hint="A recap of your week, sent on Sundays.">
+          <Toggle on={emailSettings.weekly_summary_enabled} onChange={v => updateEmailSetting('weekly_summary_enabled', v)} label="Weekly review" />
+        </Row>
+        <Row label="Monthly review" hint="Your equity curve and setup breakdown for the month.">
+          <Toggle on={emailSettings.monthly_summary_enabled} onChange={v => updateEmailSetting('monthly_summary_enabled', v)} label="Monthly review" />
+        </Row>
+        <Row label="Coach notes in summaries" hint="Include what the coach noticed and what to work on.">
+          <Toggle on={emailSettings.ai_insights_enabled} onChange={v => updateEmailSetting('ai_insights_enabled', v)} label="Coach notes in summaries" />
+        </Row>
+        <Row stack label="Test email" hint="Send today's summary to yourself now to see how it looks.">
+          <button onClick={handleSendTestEmail} disabled={testBusy} className="ink-btn max-sm:w-full">
+            {isSendingTest ? <><Loader2 className="w-3.5 h-3.5 animate-spin" />Sending</>
+              : testCooldown > 0 ? <span className="ink-tnum">Send again in {testCooldown}s</span>
+              : <><Send className="w-3.5 h-3.5" />Send test email</>}
+          </button>
+        </Row>
+        <AnimatePresence>
+          {testStatusMsg && (
+            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.25, ease: EASE }} className="overflow-hidden" role="status">
+              <div className="ink-well px-3.5 py-2.5 text-[12.5px]" style={{ color: testStatusMsg.type === 'success' ? 'var(--i-up)' : 'var(--i-down)' }}>{testStatusMsg.text}</div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </Section>
+    ),
+
+    alerts: (
+      <Section title="Alerts" sub="Reminders shown inside the app.">
+        <Row label="Daily review reminder" hint="An evening nudge to log and review your trades.">
+          <Toggle on={!!prefs.journalReminder} onChange={v => update('journalReminder', v)} label="Daily review reminder" />
+        </Row>
+        <Row label="Session opens" hint="Let you know when London and New York open.">
+          <Toggle on={!!prefs.sessionAlerts} onChange={v => update('sessionAlerts', v)} label="Session opens" />
+        </Row>
+        <Row label="Key level alerts" hint="Tell you when price reaches a level you are watching.">
+          <Toggle on={!!prefs.breakoutAlerts} onChange={v => update('breakoutAlerts', v)} label="Key level alerts" />
+        </Row>
+      </Section>
+    ),
+
+    ai: (
+      <Section title="Screenshot reading" sub="When you import trades from a screenshot of your broker history, TradeX sends the image to an AI model using your own key. These keys are only for reading screenshots. The coach runs on the server and needs no key here.">
+        <KeyField label="Groq key" hint="Tried first. Free keys are available at console.groq.com." placeholder="gsk_..." read={getAiApiKey} write={setAiApiKey} onSaved={flashSaved} />
+        <KeyField label="Gemini key" hint="Used when there is no Groq key, or when Groq finds no trades. Get one at aistudio.google.com." placeholder="AIza..." read={getGeminiApiKey} write={setGeminiApiKey} onSaved={flashSaved} />
+        <p className="text-[12px] ink-t4 pt-3 border-t" style={{ borderColor: 'var(--i-line)' }}>One key is enough. Keys stay in this browser and are not saved to your account.</p>
+      </Section>
+    ),
+
+    keys: (
+      <Section title="Shortcuts" sub="Work when you are not typing in a field.">
+        {SHORTCUTS.map(s => (
+          <div key={s.action} className="flex items-center justify-between gap-4 py-3 border-t first:border-t-0" style={{ borderColor: 'var(--i-line)' }}>
+            <span className="text-[13px] ink-t2">{s.action}</span>
+            <span className="flex items-center gap-1 shrink-0">{s.keys.map(k => <kbd key={k} className="ink-kbd">{k}</kbd>)}</span>
+          </div>
+        ))}
+      </Section>
+    ),
+
+    data: (
+      <>
+        <Section title="Data" sub="Back up or reset the preferences on this page.">
+          <Row label="Export preferences" hint="Download your settings as a JSON file.">
+            <button onClick={handleExportData} className="ink-btn-ghost"><Download className="w-3.5 h-3.5" />Export</button>
+          </Row>
+          <Row label="Reset preferences" hint="Put every preference back to its default. Email settings and keys are kept.">
+            <button onClick={handleResetPrefs} className="ink-btn-ghost"><RotateCcw className="w-3.5 h-3.5" />Reset</button>
+          </Row>
+          <Row label="About TradeX" hint="Trading journal by DC Technologies.">
+            <span className="ink-chip ink-mono">v2.0.0</span>
+          </Row>
+        </Section>
+        <Section title="Account">
+          <Row label="Sign out" hint="Log out of TradeX on this device.">
+            <button onClick={() => logout()} className="ink-btn-ghost"><LogOut className="w-3.5 h-3.5" />Sign out</button>
+          </Row>
+          <Row danger label="Delete all trades" hint="Permanently erase every trade in every account.">
+            <button onClick={() => { setDeleteText(''); setDeleteError(null); setDeleteOpen(true); }} className="ink-btn-danger"><Trash2 className="w-3.5 h-3.5" />Delete</button>
+          </Row>
+        </Section>
+      </>
+    ),
   };
 
   return (
-    <div className="flex flex-col min-h-full pb-10">
-      <TopBar title="Settings & Preferences" subtitle="Application configurations and platform preferences" showSearch={true} />
-
-      <div className="p-6 md:p-8 space-y-7 max-w-[1600px] w-full mx-auto">
-
-        {/* Header banner */}
-        <div className="bg-white dark:bg-[#16181f] rounded-3xl p-6 border border-gray-200/80 dark:border-neutral-800/80 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/40 flex items-center justify-center text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900/30">
-              <SlidersHorizontal className="w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-base font-bold text-gray-900 dark:text-white">Workspace Preferences</h1>
-              <p className="text-xs text-gray-400 mt-0.5 font-normal">
-                {accountSummary.activeCount} active account{accountSummary.activeCount !== 1 ? 's' : ''} •{' '}
-                ${accountSummary.totalCapital.toLocaleString(undefined, { minimumFractionDigits: 2 })} total equity
-              </p>
-            </div>
-          </div>
-          <motion.div
-            animate={{ opacity: savedAnim ? 1 : 0, scale: savedAnim ? 1 : 0.9 }}
-            className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400 text-xs font-semibold"
-          >
-            <Check className="w-3.5 h-3.5" />
-            <span>Saved</span>
-          </motion.div>
-        </div>
-
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-
-          {/* ── Appearance ── */}
-          <SettingsSection title="Appearance & Layout" icon={Palette}>
-            <SelectRow
-              icon={prefs.theme === 'dark' ? Moon : Sun}
-              label="Color Theme"
-              description="Choose your preferred visual theme"
-              options={[{ value: 'dark', label: '🌑 Dark' }, { value: 'light', label: '☀️ Light' }, { value: 'system', label: '🖥 System' }]}
-              value={prefs.theme}
-              onChange={(v: string) => update('theme', v)}
-            />
-            <SettingRow
-              icon={Monitor}
-              label="Compact Mode"
-              description="Reduce padding and spacing for more data density"
-              toggle
-              checked={prefs.compactMode}
-              onToggle={(v: boolean) => update('compactMode', v)}
-            />
-            <SettingRow
-              icon={Zap}
-              label="Animations"
-              description="Enable micro-animations and transitions"
-              toggle
-              checked={prefs.animationsEnabled}
-              onToggle={(v: boolean) => update('animationsEnabled', v)}
-            />
-          </SettingsSection>
-
-          {/* ── Trading Defaults ── */}
-          <SettingsSection title="Trading Defaults" icon={BarChart2}>
-            <SelectRow
-              icon={DollarSign}
-              label="Default Currency"
-              description="Primary currency for P&L display"
-              options={[
-                { value: 'USD', label: '🇺🇸 USD – US Dollar' },
-                { value: 'EUR', label: '🇪🇺 EUR – Euro' },
-                { value: 'GBP', label: '🇬🇧 GBP – British Pound' },
-                { value: 'INR', label: '🇮🇳 INR – Indian Rupee' },
-                { value: 'JPY', label: '🇯🇵 JPY – Japanese Yen' },
-              ]}
-              value={prefs.defaultCurrency}
-              onChange={(v: string) => update('defaultCurrency', v)}
-            />
-            <SelectRow
-              icon={SlidersHorizontal}
-              label="Default R:R Ratio"
-              description="Pre-fill risk/reward when logging trades"
-              options={[
-                { value: '1', label: '1:1' }, { value: '1.5', label: '1:1.5' },
-                { value: '2', label: '1:2' }, { value: '3', label: '1:3' },
-              ]}
-              value={prefs.defaultRR}
-              onChange={(v: string) => update('defaultRR', v)}
-            />
-            <SelectRow
-              icon={BarChart2}
-              label="Lot Size Display"
-              description="How position sizes are displayed"
-              options={[{ value: 'lots', label: 'Lots (e.g. 1.00)' }, { value: 'units', label: 'Units (e.g. 100,000)' }]}
-              value={prefs.lotSizeDisplay}
-              onChange={(v: string) => update('lotSizeDisplay', v)}
-            />
-            <SelectRow
-              icon={Eye}
-              label="Default Chart Style"
-              description="Equity curve display style on Dashboard"
-              options={[{ value: 'area', label: 'Area Chart' }, { value: 'line', label: 'Line Chart' }, { value: 'bar', label: 'Bar Chart' }]}
-              value={prefs.chartStyle}
-              onChange={(v: string) => update('chartStyle', v)}
-            />
-          </SettingsSection>
-
-          {/* ── Regional & Format ── */}
-          <SettingsSection title="Regional & Format" icon={Globe}>
-            <SelectRow
-              icon={Clock}
-              label="Timezone"
-              description="Used for session tagging and date display"
-              options={[
-                { value: 'auto', label: '🌐 Auto-detect' },
-                { value: 'UTC', label: 'UTC +0:00' },
-                { value: 'America/New_York', label: 'EST – New York' },
-                { value: 'Europe/London', label: 'GMT – London' },
-                { value: 'Asia/Tokyo', label: 'JST – Tokyo' },
-                { value: 'Asia/Kolkata', label: 'IST – India' },
-              ]}
-              value={prefs.timezone}
-              onChange={(v: string) => update('timezone', v)}
-            />
-            <SelectRow
-              icon={FileText}
-              label="Date Format"
-              description="How dates are displayed across the app"
-              options={[
-                { value: 'MM/DD/YYYY', label: 'MM/DD/YYYY (US)' },
-                { value: 'DD/MM/YYYY', label: 'DD/MM/YYYY (EU)' },
-                { value: 'YYYY-MM-DD', label: 'YYYY-MM-DD (ISO)' },
-              ]}
-              value={prefs.dateFormat}
-              onChange={(v: string) => update('dateFormat', v)}
-            />
-          </SettingsSection>
-
-          {/* ── Journal & Workflow ── */}
-          <SettingsSection title="Journal & Workflow" icon={BookOpen}>
-            <SettingRow
-              icon={RefreshCw}
-              label="Auto-Save Journal Entries"
-              description="Save changes while typing (no need to hit save)"
-              toggle
-              checked={prefs.autoSave}
-              onToggle={(v: boolean) => update('autoSave', v)}
-            />
-            <SettingRow
-              icon={AlertTriangle}
-              label="Confirm Before Deleting"
-              description="Show a confirmation dialog before deleting trades"
-              toggle
-              checked={prefs.confirmBeforeDelete}
-              onToggle={(v: boolean) => update('confirmBeforeDelete', v)}
-            />
-            <SettingRow
-              icon={Zap}
-              label="Sound Effects"
-              description="Play sounds on trade log and alerts"
-              toggle
-              checked={prefs.soundEffects}
-              onToggle={(v: boolean) => update('soundEffects', v)}
-            />
-          </SettingsSection>
-
-          {/* ── Email Notifications (Daily Trading Summary) ── */}
-          <SettingsSection title="Email Notifications & Reports" icon={Mail}>
-            <SettingRow
-              icon={Mail}
-              label="Daily Trading Summary"
-              description="Receive an automated evening review with P&L, stats, and AI coaching"
-              toggle
-              checked={emailSettings.daily_summary_enabled}
-              onToggle={(v: boolean) => updateEmailSetting('daily_summary_enabled', v)}
-            />
-            <SelectRow
-              icon={Clock}
-              label="Send at Time"
-              description="Local time your daily summary email will be prepared and sent"
-              options={[
-                { value: '18:00', label: '06:00 PM' },
-                { value: '19:00', label: '07:00 PM' },
-                { value: '20:00', label: '08:00 PM' },
-                { value: '21:00', label: '09:00 PM (Default)' },
-                { value: '22:00', label: '10:00 PM' },
-                { value: '23:00', label: '11:00 PM' },
-              ]}
-              value={emailSettings.daily_summary_time}
-              onChange={(v: string) => updateEmailSetting('daily_summary_time', v)}
-            />
-            <SelectRow
-              icon={Globe}
-              label="Summary Timezone"
-              description="Used to calculate your daily trade window and delivery schedule"
-              options={[
-                { value: 'Asia/Kolkata', label: 'Asia/Kolkata (IST +5:30)' },
-                { value: 'UTC', label: 'UTC (+0:00)' },
-                { value: 'America/New_York', label: 'America/New_York (EST/EDT)' },
-                { value: 'America/Chicago', label: 'America/Chicago (CST/CDT)' },
-                { value: 'America/Los_Angeles', label: 'America/Los_Angeles (PST/PDT)' },
-                { value: 'Europe/London', label: 'Europe/London (GMT/BST)' },
-                { value: 'Europe/Frankfurt', label: 'Europe/Frankfurt (CET/CEST)' },
-                { value: 'Asia/Dubai', label: 'Asia/Dubai (GST +4:00)' },
-                { value: 'Asia/Singapore', label: 'Asia/Singapore (SGT +8:00)' },
-                { value: 'Asia/Tokyo', label: 'Asia/Tokyo (JST +9:00)' },
-                { value: 'Australia/Sydney', label: 'Australia/Sydney (AEST/AEDT)' },
-              ]}
-              value={emailSettings.timezone}
-              onChange={(v: string) => updateEmailSetting('timezone', v)}
-            />
-            <SettingRow
-              icon={FileText}
-              label="Weekly Review"
-              description="Receive weekly performance synthesis on Sundays"
-              toggle
-              checked={emailSettings.weekly_summary_enabled}
-              onToggle={(v: boolean) => updateEmailSetting('weekly_summary_enabled', v)}
-            />
-            <SettingRow
-              icon={BarChart2}
-              label="Monthly Review"
-              description="Monthly equity curve and setup breakdown report"
-              toggle
-              checked={emailSettings.monthly_summary_enabled}
-              onToggle={(v: boolean) => updateEmailSetting('monthly_summary_enabled', v)}
-            />
-            <SettingRow
-              icon={Zap}
-              label="AI Insights in Summary"
-              description="Include qualitative AI coach recommendations and pattern detection"
-              toggle
-              checked={emailSettings.ai_insights_enabled}
-              onToggle={(v: boolean) => updateEmailSetting('ai_insights_enabled', v)}
-            />
-            <div className="px-6 py-4 bg-gray-50/50 dark:bg-neutral-900/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-              <div className="flex flex-col">
-                <span className="text-xs font-semibold text-gray-900 dark:text-white">
-                  Delivery Destination
-                </span>
-                <span className="text-[11px] text-gray-500 font-mono">
-                  {user?.email || 'No email attached'}
-                </span>
-              </div>
-              <button
-                onClick={handleSendTestEmail}
-                disabled={isSendingTest || testCooldown > 0}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                  isSendingTest || testCooldown > 0
-                    ? 'bg-gray-100 dark:bg-neutral-800 text-gray-400 cursor-not-allowed'
-                    : 'bg-blue-600 hover:bg-blue-700 text-white shadow-xs'
-                }`}
-              >
-                {isSendingTest ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Sending Preview...</span>
-                  </>
-                ) : testCooldown > 0 ? (
-                  <span>Cooldown ({testCooldown}s)</span>
-                ) : (
-                  <>
-                    <Send className="w-3.5 h-3.5" />
-                    <span>Send Test Email</span>
-                  </>
-                )}
-              </button>
-            </div>
-            {testStatusMsg && (
-              <div
-                className={`px-6 py-2.5 text-xs font-medium flex items-center gap-2 ${
-                  testStatusMsg.type === 'success'
-                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400'
-                    : 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400'
-                }`}
-              >
-                <Info className="w-3.5 h-3.5" />
-                <span>{testStatusMsg.text}</span>
-              </div>
+    <MotionConfig reducedMotion="user">
+      <div className="ink flex flex-col min-h-full -mb-16 pb-16">
+        <PageHeader
+          title="Settings"
+          sub={<>{accountSummary.activeCount} active account{accountSummary.activeCount !== 1 ? 's' : ''} · ${accountSummary.totalCapital.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} total equity</>}
+        >
+          <AnimatePresence>
+            {savedAnim && (
+              <motion.span initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.2, ease: EASE }} className="ink-chip ink-chip-up" role="status">
+                <Check className="w-3 h-3" />Saved
+              </motion.span>
             )}
-          </SettingsSection>
+          </AnimatePresence>
+          <div className="hidden md:block"><ThemeToggle key={themeKey} /></div>
+        </PageHeader>
 
-          {/* ── In-App Notifications ── */}
-          <SettingsSection title="In-App Notifications & Alerts" icon={Bell}>
-            <SettingRow
-              icon={BookOpen}
-              label="Daily Journal Reminder"
-              description="Evening in-app prompt to log and review trades"
-              toggle
-              checked={prefs.journalReminder}
-              onToggle={(v: boolean) => update('journalReminder', v)}
-            />
-            <SettingRow
-              icon={Bell}
-              label="Session Open Alerts"
-              description="Notify when London / NY sessions open"
-              toggle
-              checked={prefs.sessionAlerts}
-              onToggle={(v: boolean) => update('sessionAlerts', v)}
-            />
-            <SettingRow
-              icon={BarChart2}
-              label="Breakout / Key Level Alerts"
-              description="Price threshold alerts from watchlist"
-              toggle
-              checked={prefs.breakoutAlerts}
-              onToggle={(v: boolean) => update('breakoutAlerts', v)}
-            />
-          </SettingsSection>
-
-          {/* ── Dashboard Display ── */}
-          <SettingsSection title="Dashboard Display" icon={Monitor}>
-            <SettingRow
-              icon={DollarSign}
-              label="Show P&L on Dashboard"
-              description="Display real-time P&L in the main stats bar"
-              toggle
-              checked={prefs.showPnlOnDash}
-              onToggle={(v: boolean) => update('showPnlOnDash', v)}
-            />
-            <SelectRow
-              icon={BarChart2}
-              label="Default Equity Period"
-              description="Period shown on the equity chart by default"
-              options={[
-                { value: '1D', label: 'Today (1D)' },
-                { value: '1W', label: 'This Week (1W)' },
-                { value: '1M', label: 'This Month (1M)' },
-                { value: 'ALL', label: 'All Time' },
-              ]}
-              value={prefs.equityPeriod}
-              onChange={(v: string) => update('equityPeriod', v)}
-            />
-          </SettingsSection>
-
-          {/* ── Keyboard Shortcuts ── */}
-          <SettingsSection title="Keyboard Shortcuts" icon={Keyboard}>
-            {[
-              { keys: ['⌘', 'K'], action: 'Open Command Palette' },
-              { keys: ['⌘', 'N'], action: 'Log New Trade' },
-              { keys: ['⌘', 'J'], action: 'Open Journal' },
-              { keys: ['⌘', 'D'], action: 'Go to Dashboard' },
-            ].map(({ keys, action }) => (
-              <div key={action} className="flex items-center justify-between px-6 py-3.5 hover:bg-gray-50/60 dark:hover:bg-neutral-800/30 transition-colors">
-                <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">{action}</span>
-                <div className="flex items-center gap-1">
-                  {keys.map(k => (
-                    <kbd key={k} className="px-2 py-0.5 rounded-lg bg-gray-100 dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 text-[11px] font-mono text-gray-800 dark:text-gray-200 font-semibold">{k}</kbd>
-                  ))}
-                </div>
+        <main className="ink-page">
+          <div className="grid grid-cols-1 lg:grid-cols-[210px_minmax(0,1fr)] gap-5 lg:gap-10">
+            {/* Section list: a segmented control on small screens, a list beside the content on large ones */}
+            <Rise className="min-w-0">
+              <div className="lg:hidden overflow-x-auto no-scrollbar -mx-4 px-4">
+                <Seg<SectionId> value={section} onChange={setSection} options={SECTIONS.map(([id, label]) => [id, label] as const)} />
               </div>
-            ))}
-          </SettingsSection>
+              <nav className="hidden lg:block sticky top-24 space-y-0.5" aria-label="Settings sections">
+                {SECTIONS.map(([id, label, Icon]) => {
+                  const on = section === id;
+                  return (
+                    <button key={id} type="button" data-on={on} aria-current={on ? 'true' : undefined} onClick={() => setSection(id)} className="ink-nav w-full text-left cursor-pointer">
+                      {on && <motion.span layoutId="settings-pill" className="absolute inset-0 rounded-[10px] border" style={{ background: 'var(--i-chip)', borderColor: 'var(--i-line)' }} transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
+                      <Icon className="relative w-4 h-4 shrink-0" style={on ? { color: 'var(--i-up)' } : undefined} />
+                      <span className="relative truncate" style={{ fontWeight: on ? 500 : 400 }}>{label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+            </Rise>
 
-          {/* ── Data & Privacy ── */}
-          <SettingsSection title="Data & Privacy" icon={Database}>
-            <SettingRow
-              icon={Download}
-              label="Export Preferences"
-              description="Download your settings as a JSON backup"
-              action={
-                <button
-                  onClick={handleExportData}
-                  className="px-3.5 py-1.5 rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400 text-xs font-semibold transition-all hover:bg-blue-100"
-                >
-                  Export
-                </button>
-              }
-            />
-            <SettingRow
-              icon={RefreshCw}
-              label="Reset All Preferences"
-              description="Restore all settings to their default values"
-              action={
-                <button
-                  onClick={handleResetPrefs}
-                  className="px-3.5 py-1.5 rounded-xl bg-gray-100 text-gray-700 dark:bg-neutral-800 dark:text-gray-300 text-xs font-semibold transition-all hover:bg-gray-200"
-                >
-                  Reset
-                </button>
-              }
-            />
-            <SettingRow
-              icon={Info}
-              label="About TradeX Journal"
-              description="Version 2.0.0 — Platform by DC Technologies"
-              action={<span className="text-[11px] font-bold text-gray-400">v2.0.0</span>}
-            />
-          </SettingsSection>
+            <Rise i={1} className="min-w-0 max-w-[760px] w-full">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div key={section} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.22, ease: EASE }} className="space-y-5">
+                  {body[section]}
+                </motion.div>
+              </AnimatePresence>
+            </Rise>
+          </div>
+        </main>
 
-          {/* ── Danger Zone ── */}
-          <SettingsSection title="Danger Zone" icon={AlertTriangle}>
-            <SettingRow
-              icon={LogOut}
-              label="Sign Out"
-              description="Log out of your account on this device"
-              danger
-              action={
-                <button
-                  onClick={() => logout()}
-                  className="px-3.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400 text-xs font-semibold transition-all"
-                >
-                  Sign Out
-                </button>
-              }
-            />
-            <SettingRow
-              icon={Trash2}
-              label="Delete All Trade Data"
-              description="Permanently erase all trades across all accounts"
-              danger
-              action={
-                <button
-                  onClick={async () => {
-                    if (!user?.id) return;
-                    const confirmed = window.confirm('Are you sure you want to permanently delete ALL trade data? This cannot be undone.');
-                    if (!confirmed) return;
-                    try {
-                      const { error } = await supabase.from('trades').delete().eq('user_id', user.id);
-                      if (error) throw error;
-                      alert('All trade data has been deleted.');
-                      window.location.reload();
-                    } catch (err: any) {
-                      alert(`Error deleting trades: ${err.message}`);
-                    }
-                  }}
-                  className="px-3.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400 text-xs font-semibold transition-all cursor-pointer"
-                >
-                  Delete
-                </button>
-              }
-            />
-          </SettingsSection>
-
-        </div>
+        <Modal
+          open={deleteOpen}
+          onClose={() => { if (!deleting) setDeleteOpen(false); }}
+          title="Delete all trades"
+          sub="This erases every trade in every account. It cannot be undone."
+          width={460}
+          footer={<>
+            <button className="ink-btn-ghost" onClick={() => setDeleteOpen(false)} disabled={deleting}>Cancel</button>
+            <button className="ink-btn-danger disabled:opacity-40 disabled:cursor-not-allowed" onClick={handleDeleteAll} disabled={deleting || deleteText.trim().toUpperCase() !== 'DELETE'}>
+              {deleting ? <><Loader2 className="w-3.5 h-3.5 animate-spin" />Deleting</> : 'Delete everything'}
+            </button>
+          </>}
+        >
+          <label className="block">
+            <span className="ink-label block mb-1.5">Type DELETE to confirm</span>
+            <input className="ink-input" value={deleteText} onChange={e => setDeleteText(e.target.value)} placeholder="DELETE" autoComplete="off" autoFocus />
+          </label>
+          {deleteError && <p className="text-[12.5px] mt-3" style={{ color: 'var(--i-down)' }} role="alert">{deleteError}</p>}
+        </Modal>
       </div>
-    </div>
+    </MotionConfig>
   );
 }

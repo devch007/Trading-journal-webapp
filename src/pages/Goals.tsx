@@ -1,21 +1,24 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Target, Shield, ChevronLeft, ChevronRight, Calendar } from 'lucide-react';
+import { motion, AnimatePresence, MotionConfig } from 'motion/react';
+import { ChevronLeft, ChevronRight, ArrowUpRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { TopBar } from '../lib/TopBar';
+import '../styles/ink.css';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { GoalCard } from '../components/GoalCard';
 import { GoalsSummary, GoalStatus } from '../components/GoalsSummary';
 import { GoalHeatmap, DailyHeatmapData, DailyGoalStatus } from '../components/GoalHeatmap';
+import { Card, Cols, Nothing } from '../components/futures/InsightsView';
+import { EASE, PageHeader, Rise, Seg, money, tone } from '../components/futures/ui';
 import { useTrades } from '../hooks/useTrades';
 import { useAuth } from '../contexts/AuthContext';
 import { useAccountContext } from '../contexts/AccountContext';
-import { TradingRule } from '../hooks/useAccounts';
 import { getTradeDate } from '../lib/timeUtils';
-import { startOfDay, startOfWeek, startOfMonth, subDays } from 'date-fns';
-import { cn } from '../lib/utils';
+import { startOfDay, startOfWeek, startOfMonth, subDays, format } from 'date-fns';
 import { supabase } from '../lib/supabase';
+import { play } from '../lib/sound';
 
 type Timeframe = 'Day' | 'Week' | 'Month';
+const TABS = [['Day', 'Day'], ['Week', 'Week'], ['Month', 'Month']] as const;
 
 // ─── Defaults ────────────────────────────────────────────────────────────────
 
@@ -25,190 +28,68 @@ const DEFAULT_TARGETS: Record<string, number> = {
   'month-pnl': 3000, 'month-winrate': 70, 'month-pf': 2.0, 'month-loss': -1000, 'month-trades': 50,
 };
 
-// ─── Today at a Glance ───────────────────────────────────────────────────────
+// ─── The selected day ────────────────────────────────────────────────────────
 
-function TodayAtAGlance({ dayTrades, selectedDay, onDayChange }: { dayTrades: any[], selectedDay: Date, onDayChange: (d: Date) => void }) {
-  const ALL_HOURS = Array.from({ length: 14 }, (_, i) => i + 7); // 7AM–8PM
+const HOURS = Array.from({ length: 14 }, (_, i) => i + 7); // 07:00 to 20:00
+
+function DayGlance({ dayTrades, selectedDay, onDayChange }: { dayTrades: any[], selectedDay: Date, onDayChange: (d: Date) => void }) {
   const today = startOfDay(new Date());
   const isToday = selectedDay.toDateString() === today.toDateString();
+  const step = (n: number) => { const d = new Date(selectedDay); d.setDate(d.getDate() + n); onDayChange(d); };
 
-  const goBack = () => {
-    const prev = new Date(selectedDay);
-    prev.setDate(prev.getDate() - 1);
-    onDayChange(prev);
-  };
+  const title = isToday ? 'Today' : selectedDay.toDateString() === subDays(today, 1).toDateString() ? 'Yesterday' : format(selectedDay, 'EEEE, MMM d');
 
-  const goForward = () => {
-    if (!isToday) {
-      const next = new Date(selectedDay);
-      next.setDate(next.getDate() + 1);
-      onDayChange(next);
-    }
-  };
-
-  const formatDisplayDate = (d: Date) => {
-    if (d.toDateString() === today.toDateString()) return "Today's Trading Activity";
-    const yesterday = new Date(today);
-    yesterday.setDate(today.getDate() - 1);
-    if (d.toDateString() === yesterday.toDateString()) return "Yesterday's Trading Activity";
-    return d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-  };
-
-  const timeline = useMemo(() => ALL_HOURS.map(h => {
-    const h_trades = dayTrades.filter(t => getTradeDate(t.date).getHours() === h);
-    const net = h_trades.reduce((s, t) => s + (t.pnl || 0), 0);
-    return { hour: h, hasTrades: h_trades.length > 0, isPositive: net >= 0, pnl: net };
+  const timeline = useMemo(() => HOURS.map(h => {
+    const l = dayTrades.filter(t => getTradeDate(t.date).getHours() === h);
+    return { label: String(h).padStart(2, '0'), tip: `${String(h).padStart(2, '0')}:00 · ${l.length} trade${l.length === 1 ? '' : 's'}`, value: l.reduce((s, t) => s + (Number(t.pnl) || 0), 0) };
   }), [dayTrades]);
 
   const best = dayTrades.reduce<any>((b, t) => (!b || (t.pnl || 0) > (b.pnl || 0) ? t : b), null);
   const worst = dayTrades.reduce<any>((w, t) => (!w || (t.pnl || 0) < (w.pnl || 0) ? t : w), null);
 
   const streak = useMemo(() => {
-    if (!dayTrades.length) return { count: 0, type: 'none' as const };
+    if (!dayTrades.length) return { count: 0, win: false };
     const sorted = [...dayTrades].sort((a, b) => getTradeDate(b.date).getTime() - getTradeDate(a.date).getTime());
-    const firstType = sorted[0].isPositive;
+    const first = sorted[0].isPositive;
     let count = 0;
-    for (const t of sorted) { if (t.isPositive === firstType) count++; else break; }
-    return { count, type: firstType ? 'win' as const : 'loss' as const };
+    for (const t of sorted) { if (t.isPositive === first) count++; else break; }
+    return { count, win: !!first };
   }, [dayTrades]);
 
-  const formatPnl = (v: number) => {
-    const abs = Math.abs(v).toFixed(2);
-    return `${v >= 0 ? '+' : '-'}$${abs}`;
-  };
+  const tiles: { label: string; value: string; cls: string }[] = [
+    { label: 'Best trade', value: best ? money(best.pnl || 0) : '—', cls: best ? tone(best.pnl || 0) : 'ink-t4' },
+    { label: 'Worst trade', value: worst ? money(worst.pnl || 0) : '—', cls: worst ? tone(worst.pnl || 0) : 'ink-t4' },
+    { label: 'Trades', value: dayTrades.length ? String(dayTrades.length) : '—', cls: dayTrades.length ? '' : 'ink-t4' },
+    { label: streak.count ? (streak.win ? 'Win streak' : 'Loss streak') : 'Streak', value: streak.count ? `${streak.count} in a row` : '—', cls: streak.count ? (streak.win ? 'ink-up' : 'ink-down') : 'ink-t4' },
+  ];
 
   return (
-    <div className="flex flex-col gap-4 mb-4">
-      {/* Day Navigation Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/40 flex items-center justify-center text-blue-600 dark:text-blue-400">
-            <Target className="w-4 h-4" />
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <Card
+        i={1}
+        className="lg:col-span-2"
+        title={title}
+        right={
+          <div className="flex items-center gap-1">
+            {!isToday && <button className="ink-btn-ghost ink-btn-sm mr-1" onClick={() => onDayChange(today)}>Today</button>}
+            <button className="ink-icon-btn" onClick={() => step(-1)} aria-label="Previous day"><ChevronLeft className="w-4 h-4" /></button>
+            <button className="ink-icon-btn disabled:opacity-30 disabled:cursor-not-allowed" onClick={() => step(1)} disabled={isToday} aria-label="Next day"><ChevronRight className="w-4 h-4" /></button>
           </div>
-          <AnimatePresence mode="wait">
-            <motion.h3
-              key={selectedDay.toDateString()}
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 6 }}
-              transition={{ duration: 0.2 }}
-              className="text-base font-bold text-gray-900 dark:text-white"
-            >
-              {formatDisplayDate(selectedDay)}
-            </motion.h3>
-          </AnimatePresence>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={goBack}
-            className="p-2 rounded-xl bg-white dark:bg-[#16181f] border border-gray-200 dark:border-neutral-800 hover:bg-gray-50 dark:hover:bg-neutral-800 transition-all text-gray-600 dark:text-gray-400 shadow-2xs"
-            title="Previous day"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
+        }
+      >
+        {dayTrades.length === 0
+          ? <Nothing>No trades on this day</Nothing>
+          : <><Cols data={timeline} height={120} /><p className="text-[11.5px] ink-t3 mt-2">P&L by entry hour</p></>}
+      </Card>
 
-          {!isToday && (
-            <button
-              onClick={() => onDayChange(today)}
-              className="px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/40 text-blue-600 dark:text-blue-400 text-xs font-bold"
-              title="Back to today"
-            >
-              TODAY
-            </button>
-          )}
-
-          <button
-            onClick={goForward}
-            disabled={isToday}
-            className={`p-2 rounded-xl border transition-all ${
-              isToday
-                ? 'bg-gray-100 dark:bg-neutral-800 border-gray-200 dark:border-neutral-800 opacity-40 cursor-not-allowed'
-                : 'bg-white dark:bg-[#16181f] border-gray-200 dark:border-neutral-800 hover:bg-gray-50 dark:hover:bg-neutral-800 shadow-2xs'
-            }`}
-            title="Next day"
-          >
-            <ChevronRight className="w-4 h-4 text-gray-600 dark:text-gray-400" />
-          </button>
-        </div>
-      </div>
-      
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* Timeline strip */}
-        <div className="bg-white dark:bg-[#16181f] flex flex-col justify-between gap-4 p-6 rounded-3xl border border-gray-200/80 dark:border-neutral-800/80 shadow-2xs">
-          <div className="flex justify-between items-center">
-            <span className="text-xs font-semibold text-gray-900 dark:text-white">Activity Timeline</span>
-            <span className="text-[11px] font-medium text-gray-400">EST Times</span>
+      <Rise i={2} className="grid grid-cols-2 gap-3">
+        {tiles.map(t => (
+          <div key={t.label} className="ink-card p-4 flex flex-col justify-center">
+            <span className="text-[11.5px] ink-t3">{t.label}</span>
+            <span className={`text-[19px] ink-num mt-1.5 ${t.cls}`}>{t.value}</span>
           </div>
-
-          {dayTrades.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-8 rounded-2xl border border-dashed border-gray-200 dark:border-neutral-800 text-center gap-2 bg-gray-50/50 dark:bg-neutral-800/20">
-              <Target className="w-6 h-6 text-gray-400" />
-              <p className="text-xs font-normal text-gray-400">No trades logged yet for this day</p>
-            </div>
-          ) : (
-            <div className="flex items-end justify-between overflow-x-auto no-scrollbar pb-1 pt-2">
-              {timeline.map(({ hour, hasTrades, isPositive }) => (
-                <div key={hour} className="flex flex-col items-center justify-end gap-2 flex-shrink-0 min-w-[22px]">
-                  {hasTrades ? (
-                    <motion.div
-                      initial={{ scale: 0 }}
-                      animate={{ scale: 1 }}
-                      transition={{ type: 'spring', damping: 12 }}
-                      className="w-3 h-3 rounded-full z-10"
-                      style={{ background: isPositive ? '#1ED760' : '#E5534B' }}
-                    />
-                  ) : (
-                    <div className="w-[2px] h-3 rounded-full bg-gray-200 dark:bg-neutral-700" />
-                  )}
-                  <span className="text-[10px] font-medium text-gray-400">
-                    {hour > 12 ? `${hour - 12}P` : hour === 12 ? '12P' : `${hour}A`}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Quick stats grid */}
-        <div className="grid grid-cols-2 gap-3.5">
-          {[
-            {
-              label: 'Best Trade',
-              value: best ? formatPnl(best.pnl) : '—',
-              color: 'text-emerald-600 dark:text-emerald-400',
-              empty: !best,
-            },
-            {
-              label: 'Worst Trade',
-              value: worst ? formatPnl(worst.pnl) : '—',
-              color: 'text-rose-500',
-              empty: !worst,
-            },
-            {
-              label: 'Total Trades',
-              value: dayTrades.length > 0 ? String(dayTrades.length) : '—',
-              color: 'text-gray-900 dark:text-white',
-              empty: dayTrades.length === 0,
-            },
-            {
-              label: streak.type === 'win' ? `Win Streak` : streak.type === 'loss' ? `Loss Streak` : 'Streak',
-              value: streak.count > 0 ? `${streak.count} in a row` : '—',
-              color: streak.type === 'win' ? 'text-emerald-600 dark:text-emerald-400' : streak.type === 'loss' ? 'text-amber-500' : 'text-gray-900 dark:text-white',
-              empty: streak.count === 0,
-            },
-          ].map(({ label, value, color, empty }) => (
-            <div
-              key={label}
-              className="bg-white dark:bg-[#16181f] flex flex-col justify-center gap-1 rounded-3xl p-5 border border-gray-200/80 dark:border-neutral-800/80 shadow-2xs"
-            >
-              <span className="text-[11px] font-medium text-gray-400">{label}</span>
-              <span className={cn("text-xl font-bold tabular-nums", empty ? "text-gray-400" : color)}>
-                {value}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
+        ))}
+      </Rise>
     </div>
   );
 }
@@ -260,6 +141,9 @@ export function Goals() {
     );
     if (error) {
       console.error('[Goals] Failed to save target to DB:', error.message);
+      play('error');
+    } else {
+      play('success');
     }
   }, [user]);
 
@@ -356,11 +240,11 @@ export function Goals() {
       }
 
       const baseGoals = [
-        { id: 'day-pnl',     label: 'Daily P&L Target',    current: stats.day.pnl,   target: T['day-pnl'],     type: 'pnl' as const,        isHero: true  },
-        { id: 'day-loss',    label: 'Max Daily Loss Limit', current: dayLossCurrent,  target: dayLossTarget,    type: dayLossType as 'pnl' | 'percentage', reverse: true },
-        { id: 'day-trades',  label: 'Trades Today',        current: stats.day.trades, target: T['day-trades']                                              },
-        { id: 'day-winrate', label: 'Win Rate Today',      current: stats.day.winrate, target: T['day-winrate'], type: 'percentage' as const               },
-        { id: 'day-journal', label: 'Journal Completion',  current: stats.day.journal, target: stats.day.totalJournalable || T['day-journal']               },
+        { id: 'day-pnl',     label: 'Daily P&L target',    current: stats.day.pnl,   target: T['day-pnl'],     type: 'pnl' as const,        isHero: true  },
+        { id: 'day-loss',    label: 'Daily loss limit', current: dayLossCurrent,  target: dayLossTarget,    type: dayLossType as 'pnl' | 'percentage', reverse: true },
+        { id: 'day-trades',  label: 'Trades today',        current: stats.day.trades, target: T['day-trades']                                              },
+        { id: 'day-winrate', label: 'Win rate today',      current: stats.day.winrate, target: T['day-winrate'], type: 'percentage' as const               },
+        { id: 'day-journal', label: 'Trades journaled',  current: stats.day.journal, target: stats.day.totalJournalable || T['day-journal']               },
       ];
 
       // Add account trading rules as goal cards — skip daily_loss_limit (already shown above)
@@ -406,7 +290,7 @@ export function Goals() {
 
           return {
             id: `rule-${rule.id}`,
-            label: `⛡ ${rule.name}`,
+            label: rule.name,
             current,
             target: reverse ? -rule.value : rule.value,
             type,
@@ -419,18 +303,18 @@ export function Goals() {
       return [...baseGoals, ...ruleGoals];
     }
     if (activeTab === 'Week') return [
-      { id: 'week-pnl',         label: 'Weekly P&L Target',    current: stats.week.pnl,         target: T['week-pnl'],         type: 'pnl' as const,        isHero: true  },
-      { id: 'week-loss',        label: 'Max Weekly Drawdown',  current: stats.week.loss,        target: T['week-loss'],        type: 'pnl' as const,        reverse: true },
-      { id: 'week-best',        label: 'Best Trade Week',      current: stats.week.best,        target: T['week-best'],        type: 'pnl' as const                        },
-      { id: 'week-consistency', label: 'Consistency Score',    current: stats.week.consistency, target: T['week-consistency'], type: 'percentage' as const               },
-      { id: 'week-streak',      label: 'Journaling Streak',    current: stats.week.streak,      target: T['week-streak'],      unit: ' days'                               },
+      { id: 'week-pnl',         label: 'Weekly P&L target',    current: stats.week.pnl,         target: T['week-pnl'],         type: 'pnl' as const,        isHero: true  },
+      { id: 'week-loss',        label: 'Weekly loss limit',  current: stats.week.loss,        target: T['week-loss'],        type: 'pnl' as const,        reverse: true },
+      { id: 'week-best',        label: 'Best trade this week',      current: stats.week.best,        target: T['week-best'],        type: 'pnl' as const                        },
+      { id: 'week-consistency', label: 'Green days',    current: stats.week.consistency, target: T['week-consistency'], type: 'percentage' as const               },
+      { id: 'week-streak',      label: 'Journaling streak',    current: stats.week.streak,      target: T['week-streak'],      unit: ' days'                               },
     ];
     return [
-      { id: 'month-pnl',     label: 'Monthly P&L Target',     current: stats.month.pnl,     target: T['month-pnl'],     type: 'pnl' as const,        isHero: true },
-      { id: 'month-winrate', label: 'Monthly Win Rate Target', current: stats.month.winrate, target: T['month-winrate'], type: 'percentage' as const              },
-      { id: 'month-pf',      label: 'Profit Factor Target',   current: stats.month.pf,      target: T['month-pf'],      prefix: 'x'                              },
-      { id: 'month-loss',    label: 'Max Monthly Drawdown',   current: stats.month.loss,    target: T['month-loss'],    type: 'pnl' as const,        reverse: true },
-      { id: 'month-trades',  label: 'Total Trades Target',    current: stats.month.trades,  target: T['month-trades']                                             },
+      { id: 'month-pnl',     label: 'Monthly P&L target',     current: stats.month.pnl,     target: T['month-pnl'],     type: 'pnl' as const,        isHero: true },
+      { id: 'month-winrate', label: 'Monthly win rate', current: stats.month.winrate, target: T['month-winrate'], type: 'percentage' as const              },
+      { id: 'month-pf',      label: 'Profit factor',   current: stats.month.pf,      target: T['month-pf'],      prefix: 'x'                              },
+      { id: 'month-loss',    label: 'Monthly loss limit',   current: stats.month.loss,    target: T['month-loss'],    type: 'pnl' as const,        reverse: true },
+      { id: 'month-trades',  label: 'Trades this month',    current: stats.month.trades,  target: T['month-trades']                                             },
     ];
   }, [activeTab, stats, targets, accountRules, selectedAccount]);
 
@@ -469,7 +353,7 @@ export function Goals() {
   // ── Best day this week (for hero card) ─────────────────────────────────
   const bestDayThisWeek = useMemo(() => {
     const max = Math.max(...last7DaysPnL);
-    return max > 0 ? `Best day this week: +$${max.toFixed(2)}` : undefined;
+    return max > 0 ? `Best day in the last 7: +$${max.toFixed(2)}` : undefined;
   }, [last7DaysPnL]);
 
   // ── Heatmap Data Generation ─────────────────────────────────────────────
@@ -538,9 +422,9 @@ export function Goals() {
       const active = tCount > 0;
       
       const goalStatuses: DailyGoalStatus[] = [
-        { id: 'pnl', label: 'Daily PnL Target', status: active ? (getStat(pnl, pnlTarget, false) as any) : 'not-started' },
-        { id: 'loss', label: 'Max Daily Loss', status: active ? (getStat(pnl, lossLimit, true) as any) : 'not-started' },
-        { id: 'winrate', label: 'Win Rate Target', status: active ? (getStat(winrate, winrateTarget, false) as any) : 'not-started' },
+        { id: 'pnl', label: 'Daily P&L target', status: active ? (getStat(pnl, pnlTarget, false) as any) : 'not-started' },
+        { id: 'loss', label: 'Daily loss limit', status: active ? (getStat(pnl, lossLimit, true) as any) : 'not-started' },
+        { id: 'winrate', label: 'Win rate target', status: active ? (getStat(winrate, winrateTarget, false) as any) : 'not-started' },
       ];
 
       // Add account rule compliance to heatmap
@@ -581,7 +465,7 @@ export function Goals() {
             }
           }
         }
-        goalStatuses.push({ id: `rule-${rule.id}`, label: `⛡ ${rule.name}`, status: ruleStatus });
+        goalStatuses.push({ id: `rule-${rule.id}`, label: rule.name, status: ruleStatus });
       }
 
       const passedGoals = goalStatuses.filter(g => g.status === 'achieved').length;
@@ -600,113 +484,84 @@ export function Goals() {
 
   const allZero = stats.day.trades === 0 && activeTab === 'Day';
 
-  if (loading || targetsLoading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
-  }
+  const busy = loading || targetsLoading;
 
   return (
-    <div className="flex flex-col min-h-full pb-10">
-      <TopBar title="Goals & Performance Targets" subtitle="Track and manage your discipline & performance targets" showSearch />
+    <MotionConfig reducedMotion="user">
+      <div className="ink flex flex-col min-h-full -mb-16 pb-16">
+        <PageHeader title="Goals" middle={<Seg<Timeframe> value={activeTab} onChange={setActiveTab} options={TABS} />}>
+          <div className="hidden md:block"><ThemeToggle /></div>
+        </PageHeader>
 
-      <div className="p-6 md:p-8 space-y-7 max-w-[1600px] w-full mx-auto">
-        {/* Tab switcher + Summary bar */}
-        <div className="flex flex-col gap-4">
-          <div className="segment-pill-container self-start">
-            {(['Day', 'Week', 'Month'] as Timeframe[]).map(tab => (
-              <button
-                key={tab}
-                onClick={() => setActiveTab(tab)}
-                className={`segment-pill-btn px-6 py-2 ${
-                  activeTab === tab ? 'segment-pill-btn-active' : ''
-                }`}
-              >
-                {tab}
-              </button>
-            ))}
-          </div>
-          <GoalsSummary goals={goalStatuses} overallPercent={overallPercent} />
-        </div>
-
-        {/* Today at a Glance - Only visible on "Day" tab */}
-        {activeTab === 'Day' && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3 }}
-          >
-            <TodayAtAGlance
-              dayTrades={stats.dayTrades}
-              selectedDay={selectedDay}
-              onDayChange={setSelectedDay}
-            />
-          </motion.div>
-        )}
-
-        {/* Card grid */}
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeTab}
-            initial={{ opacity: 0, scale: 0.99 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.99 }}
-            transition={{ duration: 0.2 }}
-          >
-            {allZero ? (
-              /* Empty state */
-              <div className="bg-white dark:bg-[#16181f] flex flex-col items-center justify-center gap-3.5 py-12 rounded-3xl border-2 border-dashed border-gray-200 dark:border-neutral-800 text-center px-6 shadow-2xs">
-                <div className="w-12 h-12 rounded-2xl flex items-center justify-center bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400">
-                  <Target className="w-6 h-6" />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <p className="text-gray-900 dark:text-white font-bold text-base">Your goals are set — start trading to track progress</p>
-                  <p className="text-xs text-gray-400">Targets will update in real time as you log trades</p>
-                </div>
-                <button
-                  onClick={() => navigate('/journal')}
-                  className="mt-2 px-5 py-2.5 rounded-2xl bg-[#111827] dark:bg-white text-white dark:text-gray-900 font-semibold text-xs shadow-xs hover:bg-black dark:hover:bg-gray-100 transition-all"
-                >
-                  Log your first trade →
-                </button>
-              </div>
-            ) : (
+        <main className="ink-page space-y-5">
+          {busy ? (
+            <>
+              <div className="ink-skel h-[150px]" style={{ borderRadius: 18 }} />
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-                {currentGoals.map((goal) => (
-                  <GoalCard
-                    key={`${goal.id}-${activeTab}`}
-                    label={goal.label}
-                    current={goal.current}
-                    target={goal.target}
-                    type={goal.type as 'pnl' | 'count' | 'percentage' | 'streak' | undefined}
-                    prefix={(goal as any).prefix}
-                    unit={(goal as any).unit}
-                    reverse={(goal as any).reverse}
-                    isHero={(goal as any).isHero}
-                    sparklineData={(goal as any).isHero ? last7DaysPnL : undefined}
-                    bestStat={(goal as any).isHero ? bestDayThisWeek : undefined}
-                    onTargetChange={newVal => handleTargetChange(goal.id, newVal)}
-                  />
-                ))}
+                {[0, 1, 2].map(i => <div key={i} className="ink-skel h-[210px]" style={{ borderRadius: 18 }} />)}
               </div>
-            )}
+            </>
+          ) : (
+            <>
+              <Rise>
+                <GoalsSummary goals={goalStatuses} overallPercent={overallPercent} />
+              </Rise>
 
-            {/* Heatmap Section */}
-            {activeTab !== 'Day' && (
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3, delay: 0.1 }}
-                className="mt-6"
-              >
-                <GoalHeatmap data={heatmapData} mode={activeTab === 'Week' ? 'week' : 'month'} />
-              </motion.div>
-            )}
-          </motion.div>
-        </AnimatePresence>
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={activeTab}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.2, ease: EASE }}
+                  className="space-y-5"
+                >
+                  {activeTab === 'Day' && (
+                    <DayGlance dayTrades={stats.dayTrades} selectedDay={selectedDay} onDayChange={setSelectedDay} />
+                  )}
+
+                  {allZero && (
+                    <div className="ink-card px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <h3 className="text-[14px]">{selectedAccountId ? 'No trades on this day yet' : 'Pick an account to track goals'}</h3>
+                        <p className="text-[12.5px] ink-t3 mt-1">Your targets are set. Progress fills in as you log trades.</p>
+                      </div>
+                      <button className="ink-btn-ghost ink-btn-sm shrink-0 self-start sm:self-auto" onClick={() => navigate(selectedAccountId ? '/trades' : '/accounts')}>
+                        {selectedAccountId ? 'Open trades' : 'Open accounts'} <ArrowUpRight className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+                    {currentGoals.map((goal, i) => (
+                      <GoalCard
+                        key={`${goal.id}-${activeTab}`}
+                        index={i}
+                        label={goal.label}
+                        current={goal.current}
+                        target={goal.target}
+                        type={goal.type as 'pnl' | 'count' | 'percentage' | 'streak' | undefined}
+                        prefix={(goal as any).prefix}
+                        unit={(goal as any).unit}
+                        reverse={(goal as any).reverse}
+                        isHero={(goal as any).isHero}
+                        isRule={(goal as any).isRule}
+                        sparklineData={(goal as any).isHero ? last7DaysPnL : undefined}
+                        bestStat={(goal as any).isHero ? bestDayThisWeek : undefined}
+                        onTargetChange={newVal => handleTargetChange(goal.id, newVal)}
+                      />
+                    ))}
+                  </div>
+
+                  {activeTab !== 'Day' && (
+                    <GoalHeatmap data={heatmapData} mode={activeTab === 'Week' ? 'week' : 'month'} />
+                  )}
+                </motion.div>
+              </AnimatePresence>
+            </>
+          )}
+        </main>
       </div>
-    </div>
+    </MotionConfig>
   );
 }

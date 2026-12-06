@@ -1,5 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
+import { CountUp, EASE, grad } from './futures/ui';
 
 export interface GoalStatus {
   id: string;
@@ -12,73 +13,60 @@ interface GoalsSummaryProps {
 }
 
 const STATUS_META: Record<GoalStatus['status'], { color: string; label: string }> = {
-  achieved:    { color: '#1ED760', label: 'Achieved' },
-  safe:        { color: '#1ED760', label: 'Safe' },
-  almost:      { color: '#86efac', label: 'Almost There' },
-  'on-track':  { color: '#60a5fa', label: 'On Track' },
-  'in-progress': { color: '#f59e0b', label: 'In Progress' },
-  'not-started': { color: '#6A6A6A', label: 'Not Started' },
-  danger:      { color: '#E5534B', label: 'Danger' },
+  achieved:      { color: 'var(--i-up)',   label: 'reached' },
+  safe:          { color: 'var(--i-up)',   label: 'safe' },
+  almost:        { color: 'color-mix(in srgb, var(--i-up) 60%, transparent)', label: 'nearly there' },
+  'on-track':    { color: 'var(--i-tx-2)', label: 'on track' },
+  'in-progress': { color: 'var(--i-warn)', label: 'in progress' },
+  'not-started': { color: 'var(--i-tx-4)', label: 'not started' },
+  danger:        { color: 'var(--i-down)', label: 'limit hit' },
 };
 
-function Dot({ color }: { color: string }) {
-  return (
-    <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: color, boxShadow: `0 0 8px ${color}66` }} />
-  );
-}
+const ORDER: GoalStatus['status'][] = ['achieved', 'safe', 'almost', 'on-track', 'in-progress', 'not-started', 'danger'];
 
 export function GoalsSummary({ goals, overallPercent }: GoalsSummaryProps) {
-  const overallColor =
-    overallPercent >= 80 ? '#1ED760'
-    : overallPercent >= 50 ? '#60a5fa'
-    : overallPercent >= 20 ? '#f59e0b'
-    : '#6A6A6A';
+  const pct = Math.min(Math.max(overallPercent || 0, 0), 100);
+  const color = pct >= 50 ? 'var(--i-up)' : pct >= 20 ? 'var(--i-warn)' : 'var(--i-tx-3)';
+  const breached = goals.some(g => g.status === 'danger');
 
-  // Aggregate counts
   const groups: Partial<Record<GoalStatus['status'], number>> = {};
   goals.forEach(g => { groups[g.status] = (groups[g.status] || 0) + 1; });
 
-  const order: GoalStatus['status'][] = ['achieved', 'safe', 'almost', 'on-track', 'in-progress', 'not-started', 'danger'];
-
   return (
-    <div className="glass-card w-full flex flex-col gap-3 p-5 rounded-2xl relative overflow-hidden group">
-      <div className="absolute inset-0 bg-gradient-to-r from-blue-500/5 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
-      
-      <div className="flex flex-wrap items-center justify-between gap-3 relative z-10">
-        {/* Status groups */}
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          {order.map(s => {
+    <div className={`ink-card ink-hero overflow-hidden p-5 sm:p-6 ${breached ? 'ink-hero-down' : pct > 0 ? 'ink-hero-up' : ''}`}>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <span className="ink-label">Overall progress</span>
+          <div className="flex items-baseline gap-2.5 mt-3">
+            <span className="text-[44px] sm:text-[52px] ink-num leading-none" style={{ color: pct > 0 ? color : undefined }}>
+              <CountUp value={pct} format={v => `${Math.round(v)}%`} />
+            </span>
+            <span className="text-[13px] ink-t3">across {goals.length} goal{goals.length === 1 ? '' : 's'}</span>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 sm:justify-end sm:max-w-[60%]">
+          {ORDER.map(s => {
             const count = groups[s];
             if (!count) return null;
-            const { color, label } = STATUS_META[s];
+            const { color: c, label } = STATUS_META[s];
             return (
-              <div key={s} className="flex items-center gap-2">
-                <Dot color={color} />
-                <span className="font-medium text-gray-600 dark:text-gray-300 tracking-wide text-xs">
-                  <span className="text-gray-900 dark:text-white font-bold mr-1 tabular-nums">{count}</span>
-                  {label}
-                </span>
-              </div>
+              <span key={s} className="inline-flex items-center gap-2 text-[12.5px] ink-t2">
+                <i className="w-2 h-2 rounded-full shrink-0" style={{ background: c }} />
+                <span><span className="ink-num" style={{ color: 'var(--i-tx)' }}>{count}</span> {label}</span>
+              </span>
             );
           })}
         </div>
-        {/* Overall text */}
-        <span className="text-sm font-bold tabular-nums text-gray-900 dark:text-white">
-          {Math.round(overallPercent)}% <span className="text-gray-400 font-normal">Complete</span>
-        </span>
       </div>
 
-      {/* Full-width progress bar */}
-      <div className="w-full rounded-full overflow-hidden relative z-10 bg-gray-100 dark:bg-neutral-800" style={{ height: 7 }}>
+      <div className="ink-track mt-5" style={{ height: 8 }}>
         <motion.div
-          className="h-full rounded-full relative"
+          className="h-full rounded-full"
           initial={{ width: 0 }}
-          animate={{ width: `${overallPercent}%` }}
-          transition={{ duration: 0.8, ease: 'easeOut' }}
-          style={{ backgroundColor: overallColor }}
-        >
-          <div className="absolute inset-0 bg-gradient-to-r from-transparent to-white/30" />
-        </motion.div>
+          animate={{ width: `${pct}%` }}
+          transition={{ duration: 0.8, ease: EASE }}
+          style={{ background: grad(color, 'right') }}
+        />
       </div>
     </div>
   );

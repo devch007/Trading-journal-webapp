@@ -1,107 +1,58 @@
-import React, { useState, useMemo } from 'react';
-import { TopBar } from '../lib/TopBar';
-import { motion, AnimatePresence } from 'motion/react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { motion, AnimatePresence, MotionConfig } from 'motion/react';
+import { Link } from 'react-router-dom';
+import { Check, Settings as SettingsIcon } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTrades } from '../hooks/useTrades';
 import { useAccountContext } from '../contexts/AccountContext';
-import { AreaChart, Area, ResponsiveContainer, YAxis } from 'recharts';
-import { 
-  User, Mail, Phone, Globe, DollarSign, Edit2, Shield, Lock, 
-  Smartphone, Bell, CreditCard, Download, Trash2, Check,
-  TrendingUp, Activity, Target, ShieldCheck, CheckCircle2,
-  AlertCircle, Cloud, LogOut, Zap, Clock, Key, CreditCard as CardIcon
-} from 'lucide-react';
+import { ThemeToggle } from '../components/ThemeToggle';
+import { PageHeader, Rise, CountUp, Field, money, tone, EASE } from '../components/futures/ui';
 import { getTradeDate } from '../lib/timeUtils';
-import { cn } from '../lib/utils';
+import { play } from '../lib/sound';
 
-// --- Reusable UI Components ---
-
-function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+/** The same green avatar as the sidebar, larger */
+function Avatar({ name }: { name: string }) {
   return (
-    <button
-      onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none cursor-pointer ${
-        checked ? 'bg-blue-600' : 'bg-gray-200 dark:bg-neutral-700'
-      }`}
-    >
-      <span
-        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform shadow-xs ${
-          checked ? 'translate-x-[18px]' : 'translate-x-1'
-        }`}
-      />
-    </button>
+    <span className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-[20px] flex items-center justify-center text-[26px] sm:text-[30px] shrink-0"
+      style={{ background: 'linear-gradient(140deg, color-mix(in srgb, var(--i-up) 80%, white), color-mix(in srgb, var(--i-up) 55%, black))', color: 'var(--i-cta-tx)', fontWeight: 700 }}>
+      {(name.trim().charAt(0) || 'T').toUpperCase()}
+    </span>
   );
 }
 
-function SectionCard({ title, icon: Icon, children, className = "" }: any) {
-  return (
-    <div className={`bg-white dark:bg-[#16181f] p-6 rounded-3xl border border-gray-200/80 dark:border-neutral-800/80 shadow-2xs flex flex-col gap-5 ${className}`}>
-      <div className="flex items-center gap-3 border-b border-gray-100 dark:border-neutral-800 pb-4">
-        <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/40 flex items-center justify-center text-blue-600 dark:text-blue-400">
-          <Icon className="w-4 h-4" />
-        </div>
-        <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{title}</h2>
-      </div>
-      <div className="flex flex-col gap-4">
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function EditableField({ label, value, icon: Icon, type = "text", onChange }: any) {
-  const [isEditing, setIsEditing] = useState(false);
+/** A text field that saves when you leave it or press Enter */
+function EditableField({ label, value, onChange, placeholder, type = 'text', inputMode }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; type?: string; inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'] }) {
   const [val, setVal] = useState(value);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => { setVal(value); }, [value]);
+  useEffect(() => {
+    if (!saved) return;
+    const t = setTimeout(() => setSaved(false), 1600);
+    return () => clearTimeout(t);
+  }, [saved]);
+
+  const commit = () => {
+    const next = val.trim();
+    if (next === value) { setVal(next); return; }
+    onChange(next);
+    setSaved(true);
+    play('success');
+  };
 
   return (
-    <div className="flex flex-col gap-1.5 group">
-      <span className="text-[11px] font-medium text-gray-400">{label}</span>
-      <div className="flex items-center justify-between p-3 rounded-2xl bg-gray-50 dark:bg-neutral-800/60 border border-gray-100 dark:border-neutral-700">
-        <div className="flex items-center gap-3 flex-1">
-          <Icon className="w-4 h-4 text-gray-400" />
-          {isEditing ? (
-            <input 
-              type={type}
-              value={val}
-              onChange={(e) => setVal(e.target.value)}
-              className="bg-transparent border-none outline-none text-gray-900 dark:text-white text-xs w-full font-semibold"
-              autoFocus
-            />
-          ) : (
-            <span className="text-gray-900 dark:text-white text-xs font-semibold">{val}</span>
-          )}
-        </div>
-        <button 
-          onClick={() => {
-            if (isEditing && onChange) onChange(val);
-            setIsEditing(!isEditing);
-          }}
-          className="p-1 rounded-lg hover:bg-gray-200 dark:hover:bg-neutral-700 text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
-        >
-          {isEditing ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Edit2 className="w-3.5 h-3.5" />}
-        </button>
-      </div>
-    </div>
+    <Field label={label} hint={<AnimatePresence>{saved && <motion.span initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="inline-flex items-center gap-1 ink-up"><Check className="w-3 h-3" />Saved</motion.span>}</AnimatePresence>}>
+      <input className="ink-input" type={type} inputMode={inputMode} value={val} placeholder={placeholder}
+        onChange={e => setVal(e.target.value)} onBlur={commit}
+        onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setVal(value); }} />
+    </Field>
   );
 }
 
-function SettingRow({ icon: Icon, label, description, toggle, checked, onToggle, action }: any) {
+function Stat({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
   return (
-    <div className="flex items-center justify-between py-1.5">
-      <div className="flex items-center gap-3.5">
-        <div className="w-8 h-8 rounded-xl bg-gray-50 dark:bg-neutral-800 flex items-center justify-center text-gray-500 dark:text-gray-400">
-          <Icon className="w-4 h-4" />
-        </div>
-        <div className="flex flex-col">
-          <span className="text-xs font-semibold text-gray-900 dark:text-white">{label}</span>
-          <span className="text-[11px] text-gray-400 font-normal">{description}</span>
-        </div>
-      </div>
-      {toggle ? (
-        <Toggle checked={checked} onChange={onToggle} />
-      ) : (
-        action
-      )}
+    <div className="min-w-0">
+      <p className="ink-label">{label}</p>
+      <p className={`ink-num text-[22px] sm:text-[24px] mt-1 ${className || ''}`}>{children}</p>
     </div>
   );
 }
@@ -111,20 +62,20 @@ export function Profile() {
   const { trades: allTrades } = useTrades();
   const { selectedAccount, selectedAccountId } = useAccountContext();
 
+  const email = userProfile?.email || user?.email || '';
+  const fallbackName = (userProfile as any)?.displayName || (email ? email.split('@')[0] : 'Trader');
+
   const trades = useMemo(() => {
     if (!selectedAccountId) return allTrades;
     return allTrades.filter(t => t.accountId === selectedAccountId);
   }, [allTrades, selectedAccountId]);
 
-  const [profileData, setProfileData] = useState(() => {
-    const saved = localStorage.getItem('user_profile_data');
-    return saved ? JSON.parse(saved) : {
-      fullName: 'Dev Chaudhary',
-      phone: '+1 (555) 019-2831',
-      location: 'New York, USA (EST)',
-      currency: 'USD ($)',
-      riskPerTrade: '1.0%'
-    };
+  const [profileData, setProfileData] = useState<Record<string, string>>(() => {
+    const blank = { fullName: '', phone: '', location: '', currency: 'USD ($)', riskPerTrade: '1.0%' };
+    try {
+      const saved = localStorage.getItem('user_profile_data');
+      return saved ? { ...blank, ...JSON.parse(saved) } : blank;
+    } catch { return blank; }
   });
 
   const updateProfileData = (key: string, value: string) => {
@@ -133,184 +84,125 @@ export function Profile() {
     localStorage.setItem('user_profile_data', JSON.stringify(updated));
   };
 
-  const [settings, setSettings] = useState({
-    twoFa: true,
-    loginAlerts: true,
-    tradeReminders: true,
-    dailyJournal: true,
-    pnlAlerts: false,
-    emailNotifs: true,
-  });
-
-  const updateSetting = (key: string, val: boolean) => setSettings(p => ({ ...p, [key]: val }));
+  const name = profileData.fullName || fallbackName;
 
   const stats = useMemo(() => {
     if (!trades.length) return { totalTrades: 0, winRate: 0, netPnl: 0, bestTrade: 0, worstTrade: 0, avgRR: 0 };
-    
+
     const wins = trades.filter(t => t.isPositive);
     const winRate = (wins.length / trades.length) * 100;
     const netPnl = trades.reduce((sum, t) => sum + (Number(t.pnl) || 0), 0);
     const bestTrade = Math.max(...trades.map(t => Number(t.pnl) || 0));
     const worstTrade = Math.min(...trades.map(t => Number(t.pnl) || 0));
-    
+
     const avgWin = wins.length ? wins.reduce((s, t) => s + (Number(t.pnl) || 0), 0) / wins.length : 0;
     const losses = trades.filter(t => !t.isPositive);
     const avgLoss = losses.length ? Math.abs(losses.reduce((s, t) => s + (Number(t.pnl) || 0), 0) / losses.length) : 0;
     const avgRR = avgLoss === 0 ? avgWin : avgWin / avgLoss;
 
-    return {
-      totalTrades: trades.length,
-      winRate,
-      netPnl,
-      bestTrade,
-      worstTrade,
-      avgRR
-    };
+    return { totalTrades: trades.length, winRate, netPnl, bestTrade, worstTrade, avgRR };
   }, [trades]);
 
-  const consistencyScore = useMemo(() => {
-    if (!trades.length) return 85;
-    const days = new Set(trades.map(t => getTradeDate(t.date).toDateString()));
-    let positiveDays = 0;
-    days.forEach(d => {
-      const dayPnl = trades.filter(t => getTradeDate(t.date).toDateString() === d).reduce((s, t) => s + (Number(t.pnl) || 0), 0);
-      if (dayPnl > 0) positiveDays++;
+  /** Share of trading days that ended green. Null until there is a trade. */
+  const consistencyScore = useMemo<number | null>(() => {
+    if (!trades.length) return null;
+    const byDay = new Map<string, number>();
+    trades.forEach(t => {
+      const d = getTradeDate(t.date).toDateString();
+      byDay.set(d, (byDay.get(d) || 0) + (Number(t.pnl) || 0));
     });
-    return Math.round((positiveDays / days.size) * 100);
+    let positiveDays = 0;
+    byDay.forEach(p => { if (p > 0) positiveDays++; });
+    return Math.round((positiveDays / byDay.size) * 100);
   }, [trades]);
+
+  const has = stats.totalTrades > 0;
 
   return (
-    <div className="flex flex-col min-h-full pb-10">
-      <TopBar title="User Profile & Identity" subtitle="Manage your account, trading parameters, and subscription" showSearch={true} showAccountSelector={false} />
-      
-      <div className="p-6 md:p-8 space-y-7 max-w-[1600px] w-full mx-auto">
-        
-        {/* 1. HEADER SECTION */}
-        <div className="bg-white dark:bg-[#16181f] rounded-3xl p-6 md:p-8 border border-gray-200/80 dark:border-neutral-800/80 shadow-2xs flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-          <div className="flex items-center gap-5">
-            <div className="w-20 h-20 rounded-3xl bg-blue-50 dark:bg-blue-950/40 flex items-center justify-center text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900/40 shadow-xs text-2xl font-bold">
-              {profileData.fullName.charAt(0)}
-            </div>
-            
-            <div className="space-y-1">
-              <div className="flex items-center gap-2.5">
-                <h1 className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">{profileData.fullName}</h1>
-                <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400 text-[10px] font-bold uppercase">PRO TRADER</span>
-              </div>
-              <p className="text-xs text-gray-400 font-normal">
-                {userProfile?.email || user?.email || 'devchaudhary@example.com'} · Verified Identity
-              </p>
-            </div>
-          </div>
+    <MotionConfig reducedMotion="user">
+      <div className="ink flex flex-col min-h-full -mb-16 pb-16">
+        <PageHeader title="Profile">
+          <Link to="/settings" className="ink-btn-ghost"><SettingsIcon className="w-3.5 h-3.5" /><span className="hidden sm:inline">Settings</span></Link>
+          <div className="hidden md:block"><ThemeToggle /></div>
+        </PageHeader>
 
-          <div className="flex gap-6 w-full md:w-auto border-t md:border-t-0 pt-4 md:pt-0 border-gray-100 dark:border-neutral-800">
-            <div className="flex flex-col">
-              <span className="text-[11px] font-medium text-gray-400">Total Trades</span>
-              <span className="text-xl font-bold tabular-nums text-gray-900 dark:text-white">{stats.totalTrades}</span>
-            </div>
-            <div className="w-px h-10 bg-gray-200 dark:bg-neutral-800" />
-            <div className="flex flex-col">
-              <span className="text-[11px] font-medium text-gray-400">Win Rate</span>
-              <span className="text-xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">{stats.winRate.toFixed(1)}%</span>
-            </div>
-            <div className="w-px h-10 bg-gray-200 dark:bg-neutral-800" />
-            <div className="flex flex-col">
-              <span className="text-[11px] font-medium text-gray-400">Net Result</span>
-              <span className={cn("text-xl font-bold tabular-nums", stats.netPnl >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500')}>
-                {stats.netPnl >= 0 ? '+' : '-'}${Math.abs(stats.netPnl).toFixed(2)}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Main Grid */}
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-7">
-          
-          {/* Left Column (5 COLS) */}
-          <div className="xl:col-span-5 space-y-6">
-            <SectionCard title="Personal Information" icon={User}>
-              <EditableField label="Full Name" value={profileData.fullName} icon={User} onChange={(val: string) => updateProfileData('fullName', val)} />
-              <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-medium text-gray-400">Email Address</span>
-                <div className="flex items-center justify-between p-3 rounded-2xl bg-gray-50 dark:bg-neutral-800/60 border border-gray-100 dark:border-neutral-700">
-                  <div className="flex items-center gap-3">
-                    <Mail className="w-4 h-4 text-gray-400" />
-                    <span className="text-gray-900 dark:text-white text-xs font-semibold">{userProfile?.email || user?.email || 'devchaudhary@example.com'}</span>
+        <main className="ink-page space-y-5">
+          {/* Who you are, and the headline numbers */}
+          <Rise>
+            <section className="ink-card ink-hero ink-hero-up p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+              <div className="flex items-center gap-4 sm:gap-5 min-w-0">
+                <Avatar name={name} />
+                <div className="min-w-0">
+                  <h2 className="text-[22px] sm:text-[26px] ink-grad truncate" style={{ letterSpacing: '-0.02em' }}>{name}</h2>
+                  <p className="text-[13px] ink-t3 truncate mt-0.5">{email || 'No email on file'}</p>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+                    {user?.email_confirmed_at && <span className="ink-chip ink-chip-up">Email verified</span>}
+                    {selectedAccount && <span className="ink-chip">{selectedAccount.name}</span>}
                   </div>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 text-[10px] font-bold">Verified</span>
                 </div>
               </div>
-              <EditableField label="Phone Number" value={profileData.phone} icon={Phone} onChange={(val: string) => updateProfileData('phone', val)} />
-              <EditableField label="Location / Timezone" value={profileData.location} icon={Globe} onChange={(val: string) => updateProfileData('location', val)} />
-              <EditableField label="Preferred Currency" value={profileData.currency} icon={DollarSign} onChange={(val: string) => updateProfileData('currency', val)} />
-            </SectionCard>
 
-            <SectionCard title="Security & Authentication" icon={Shield}>
-              <SettingRow 
-                icon={Lock} 
-                label="Account Password" 
-                description="Managed securely via Supabase Auth" 
-                action={<button className="px-3 py-1.5 rounded-xl bg-gray-100 text-gray-700 dark:bg-neutral-800 dark:text-gray-300 text-xs font-semibold">Update</button>}
-              />
-              <SettingRow 
-                icon={Smartphone} 
-                label="Two-Factor Authentication" 
-                description="Secure session with OTP authentication" 
-                toggle={true} checked={settings.twoFa} onToggle={(v: boolean) => updateSetting('twoFa', v)}
-              />
-              <SettingRow 
-                icon={Activity} 
-                label="Login Activity Alerts" 
-                description="Email notifications for new logins" 
-                toggle={true} checked={settings.loginAlerts} onToggle={(v: boolean) => updateSetting('loginAlerts', v)}
-              />
-            </SectionCard>
-          </div>
+              <div className="grid grid-cols-3 gap-4 sm:gap-8 pt-5 lg:pt-0 border-t lg:border-t-0 shrink-0" style={{ borderColor: 'var(--i-line)' }}>
+                <Stat label="Trades"><CountUp value={stats.totalTrades} format={v => Math.round(v).toLocaleString()} /></Stat>
+                <Stat label="Win rate">{has ? <CountUp value={stats.winRate} format={v => `${v.toFixed(1)}%`} /> : '—'}</Stat>
+                <Stat label="Net result" className={tone(stats.netPnl)}>{has ? <CountUp value={stats.netPnl} format={v => money(v)} /> : '—'}</Stat>
+              </div>
+            </section>
+          </Rise>
 
-          {/* Right Column (7 COLS) */}
-          <div className="xl:col-span-7 space-y-6">
-            <SectionCard title="Trading Identity & Discipline" icon={ShieldCheck}>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="bg-gray-50 dark:bg-neutral-800/50 p-4 rounded-2xl border border-gray-100 dark:border-neutral-800 flex items-center justify-between">
-                  <div>
-                    <p className="text-[10px] font-medium text-gray-400">Consistency Score</p>
-                    <p className="text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-0.5">{consistencyScore}%</p>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+            <Rise i={1}>
+              <section className="ink-card p-5 sm:p-6">
+                <h2 className="text-[14px]">Your details</h2>
+                <p className="text-[12.5px] ink-t3 mt-1">Saved on this device as you leave each field.</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-5">
+                  <EditableField label="Full name" value={profileData.fullName} placeholder={fallbackName} onChange={v => updateProfileData('fullName', v)} />
+                  <Field label="Email" hint={user?.email_confirmed_at ? 'Verified' : undefined}>
+                    <input className="ink-input" value={email} readOnly disabled style={{ color: 'var(--i-tx-3)' }} />
+                  </Field>
+                  <EditableField label="Phone" type="tel" inputMode="tel" value={profileData.phone} placeholder="Add a number" onChange={v => updateProfileData('phone', v)} />
+                  <EditableField label="Location and time zone" value={profileData.location} placeholder="City, time zone" onChange={v => updateProfileData('location', v)} />
+                  <EditableField label="Preferred currency" value={profileData.currency} placeholder="USD ($)" onChange={v => updateProfileData('currency', v)} />
+                </div>
+              </section>
+            </Rise>
+
+            <Rise i={2}>
+              <section className="ink-card p-5 sm:p-6">
+                <h2 className="text-[14px]">Trading</h2>
+                <p className="text-[12.5px] ink-t3 mt-1">{selectedAccount ? `Based on ${selectedAccount.name}.` : 'Based on all accounts.'}</p>
+                <div className="grid grid-cols-2 gap-3 mt-5">
+                  <div className="ink-well p-4">
+                    <p className="ink-label">Consistency</p>
+                    <p className={`ink-num text-[26px] mt-1 ${consistencyScore === null ? 'ink-t3' : consistencyScore >= 50 ? 'ink-up' : ''}`}>
+                      {consistencyScore === null ? '—' : <CountUp value={consistencyScore} format={v => `${Math.round(v)}%`} />}
+                    </p>
+                    <p className="text-[11.5px] ink-t3 mt-1">{consistencyScore === null ? 'No trades yet' : 'Trading days that ended green'}</p>
                   </div>
-                  <CheckCircle2 className="w-7 h-7 text-emerald-500" />
-                </div>
-                <div className="bg-gray-50 dark:bg-neutral-800/50 p-4 rounded-2xl border border-gray-100 dark:border-neutral-800 flex items-center justify-between">
-                  <div>
-                    <p className="text-[10px] font-medium text-gray-400">Active Capital Rule</p>
-                    <p className="text-sm font-bold text-gray-900 dark:text-white mt-0.5">Max 1.0% Risk / Trade</p>
+                  <div className="ink-well p-4">
+                    <p className="ink-label">Risk rule</p>
+                    <p className="ink-num text-[26px] mt-1">{profileData.riskPerTrade || '—'}</p>
+                    <p className="text-[11.5px] ink-t3 mt-1">Most you risk on one trade</p>
                   </div>
-                  <Target className="w-7 h-7 text-blue-500" />
                 </div>
-              </div>
-
-              <div className="space-y-3 pt-2">
-                <EditableField label="Default Risk Per Trade" value={profileData.riskPerTrade} icon={AlertCircle} onChange={(val: string) => updateProfileData('riskPerTrade', val)} />
-                <EditableField label="Active Portfolio Base" value={selectedAccount ? `$${selectedAccount.initialCapital.toLocaleString()}` : '$100,000'} icon={DollarSign} />
-              </div>
-            </SectionCard>
-
-            <SectionCard title="Subscription & Plan" icon={CardIcon}>
-              <div className="p-5 rounded-2xl bg-blue-50/60 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/30 flex items-center justify-between">
-                <div>
-                  <span className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
-                    Pro Trader Annual Plan
-                    <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[9px] font-bold uppercase">Active</span>
-                  </span>
-                  <span className="text-xs text-gray-400 mt-0.5 block">$29.00 / month · Renews Oct 2026</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-5">
+                  <EditableField label="Default risk per trade" value={profileData.riskPerTrade} placeholder="1.0%" onChange={v => updateProfileData('riskPerTrade', v)} />
+                  <Field label="Account starting balance" hint={<Link to="/accounts" className="ink-t3 hover:underline">Change in Accounts</Link>}>
+                    <input className="ink-input ink-tnum" value={selectedAccount ? `$${selectedAccount.initialCapital.toLocaleString()}` : 'No account selected'} readOnly disabled style={{ color: 'var(--i-tx-3)' }} />
+                  </Field>
                 </div>
-                <button className="px-4 py-2 rounded-2xl bg-[#111827] dark:bg-white text-white dark:text-gray-900 text-xs font-semibold shadow-xs">
-                  Manage Plan
-                </button>
-              </div>
-            </SectionCard>
+                {has && (
+                  <div className="grid grid-cols-3 gap-3 mt-5 pt-5 border-t" style={{ borderColor: 'var(--i-line)' }}>
+                    <div className="min-w-0"><p className="ink-label">Best trade</p><p className={`ink-tnum text-[14px] mt-1 truncate ${tone(stats.bestTrade)}`}>{money(stats.bestTrade)}</p></div>
+                    <div className="min-w-0"><p className="ink-label">Worst trade</p><p className={`ink-tnum text-[14px] mt-1 truncate ${tone(stats.worstTrade)}`}>{money(stats.worstTrade)}</p></div>
+                    <div className="min-w-0"><p className="ink-label">Win to loss</p><p className="ink-tnum text-[14px] mt-1 truncate">{stats.avgRR.toFixed(2)}</p></div>
+                  </div>
+                )}
+              </section>
+            </Rise>
           </div>
-
-        </div>
+        </main>
       </div>
-    </div>
+    </MotionConfig>
   );
 }
