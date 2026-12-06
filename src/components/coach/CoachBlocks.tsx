@@ -1,0 +1,108 @@
+import React, { useId } from 'react';
+import { motion } from 'motion/react';
+import { ArrowUpRight } from 'lucide-react';
+import { Cols, HBars } from '../futures/InsightsView';
+import { EASE, money } from '../futures/ui';
+
+/** The visual pieces the coach can put inside an answer: charts, stat tiles and follow-up choices */
+
+export interface ChartSpec { type: 'bars' | 'line' | 'rows'; title?: string; unit?: string; data: { label: string; value: number }[] }
+export interface StatSpec { label: string; value: string; tone?: 'good' | 'bad' | 'warn' }
+export type Segment =
+  | { t: 'md'; text: string }
+  | { t: 'chart'; spec: ChartSpec }
+  | { t: 'stats'; items: StatSpec[] }
+  | { t: 'options'; items: string[] };
+
+const BLOCK = /```(chart|stats|options)[ \t]*\n?([\s\S]*?)```/g;
+
+/** Split an answer into prose and the blocks the coach wrote. Anything malformed is dropped, never shown raw. */
+export function parseAnswer(text: string): Segment[] {
+  const out: Segment[] = [];
+  const md = (s: string) => { const t = s.replace(/```(chart|stats|options)[\s\S]*$/, '').trim(); if (t) out.push({ t: 'md', text: t }); };
+  let last = 0;
+  for (const m of text.matchAll(BLOCK)) {
+    md(text.slice(last, m.index));
+    last = (m.index ?? 0) + m[0].length;
+    try {
+      const j = JSON.parse(m[2]);
+      if (m[1] === 'chart') {
+        const data = (Array.isArray(j?.data) ? j.data : []).map((d: any) => ({ label: String(d?.label ?? ''), value: Number(d?.value) })).filter((d: any) => d.label && Number.isFinite(d.value)).slice(0, 40);
+        if (data.length >= 2) out.push({ t: 'chart', spec: { type: j.type === 'line' || j.type === 'rows' ? j.type : 'bars', title: j.title ? String(j.title) : undefined, unit: typeof j.unit === 'string' ? j.unit : '', data } });
+      } else if (m[1] === 'stats') {
+        const items = (Array.isArray(j) ? j : []).map((s: any) => ({ label: String(s?.label ?? ''), value: String(s?.value ?? ''), tone: s?.tone })).filter((s: StatSpec) => s.label && s.value).slice(0, 4);
+        if (items.length) out.push({ t: 'stats', items });
+      } else {
+        const items = (Array.isArray(j) ? j : []).map((s: any) => String(s).trim()).filter(Boolean).slice(0, 4);
+        if (items.length) out.push({ t: 'options', items });
+      }
+    } catch { /* a block that is not valid JSON is skipped */ }
+  }
+  md(text.slice(last));
+  return out;
+}
+
+const fmtFor = (unit?: string) => (v: number) => unit === '$' ? money(v, Math.abs(v) < 100 && v % 1 ? 2 : 0) : unit === '%' ? `${Math.round(v * 10) / 10}%` : `${Math.round(v * 100) / 100}${unit ? ` ${unit}` : ''}`;
+
+/** A line with a soft fill, for curves such as cumulative P&L */
+export function Line({ data, height = 150, fmt }: { data: { label: string; value: number }[]; height?: number; fmt: (v: number) => string }) {
+  const id = useId();
+  const W = 600, H = height, P = 6;
+  const vals = data.map(d => d.value);
+  const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), span = hi - lo || 1;
+  const x = (i: number) => P + (i / (data.length - 1)) * (W - P * 2);
+  const y = (v: number) => P + (1 - (v - lo) / span) * (H - P * 2);
+  const path = data.map((d, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(d.value).toFixed(1)}`).join(' ');
+  const endV = vals[vals.length - 1];
+  const color = endV >= 0 ? 'var(--i-up)' : 'var(--i-down)';
+  return (
+    <div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height }} preserveAspectRatio="none" role="img" aria-label={`Line chart ending at ${fmt(endV)}`}>
+        <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={color} stopOpacity=".28" /><stop offset="1" stopColor={color} stopOpacity="0" /></linearGradient></defs>
+        <line x1={P} x2={W - P} y1={y(0)} y2={y(0)} stroke="var(--i-line-2)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
+        <motion.path d={`${path} L${x(data.length - 1)},${y(lo)} L${x(0)},${y(lo)} Z`} fill={`url(#${id})`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.6, delay: 0.25 }} />
+        <motion.path d={path} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.8, ease: EASE }} />
+      </svg>
+      <div className="flex justify-between text-[11px] ink-t4 ink-tnum mt-1.5"><span>{data[0].label}</span><span style={{ color }}>{fmt(endV)}</span><span>{data[data.length - 1].label}</span></div>
+    </div>
+  );
+}
+
+export function ChartBlock({ spec }: { spec: ChartSpec }) {
+  const fmt = fmtFor(spec.unit);
+  return (
+    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ ease: EASE, duration: 0.35 }} className="ink-well p-4 my-2">
+      {spec.title && <div className="ink-label mb-3">{spec.title}</div>}
+      {spec.type === 'line' ? <Line data={spec.data} fmt={fmt} />
+        : spec.type === 'rows' ? <HBars data={spec.data} fmt={fmt} labelW={110} />
+        : <Cols data={spec.data.map(d => ({ ...d, tip: fmt(d.value) }))} height={150} values={spec.data.length <= 8} fmt={fmt} />}
+    </motion.div>
+  );
+}
+
+const TONES = { good: 'ink-up', bad: 'ink-down', warn: '' } as const;
+export function StatsBlock({ items }: { items: StatSpec[] }) {
+  return (
+    <div className="grid gap-2 my-2" style={{ gridTemplateColumns: `repeat(${Math.min(items.length, 4)}, minmax(0, 1fr))` }}>
+      {items.map((s, i) => (
+        <motion.div key={i} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ ease: EASE, duration: 0.3, delay: 0.05 * i }} className="ink-well px-3 py-2.5 min-w-0">
+          <div className={`text-[17px] ink-num truncate ${s.tone && s.tone !== 'warn' ? TONES[s.tone] : ''}`} style={s.tone === 'warn' ? { color: 'var(--i-warn)' } : undefined}>{s.value}</div>
+          <div className="text-[11px] ink-t3 mt-0.5 truncate">{s.label}</div>
+        </motion.div>
+      ))}
+    </div>
+  );
+}
+
+export function OptionsBlock({ items, onPick, disabled }: { items: string[]; onPick: (q: string) => void; disabled?: boolean }) {
+  return (
+    <div className="flex flex-wrap gap-2 pt-2">
+      {items.map((o, i) => (
+        <motion.button key={o} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ ease: EASE, duration: 0.3, delay: 0.15 + 0.06 * i }} disabled={disabled} onClick={() => onPick(o)}
+          className="ink-lift inline-flex items-center gap-1.5 text-left text-[12.5px] pl-3 pr-2.5 py-1.5 rounded-full border cursor-pointer disabled:opacity-50 disabled:cursor-default" style={{ borderColor: 'var(--i-line-2)', background: 'var(--i-raised)', color: 'var(--i-tx)' }}>
+          {o}<ArrowUpRight className="w-3 h-3 ink-t3 shrink-0" />
+        </motion.button>
+      ))}
+    </div>
+  );
+}

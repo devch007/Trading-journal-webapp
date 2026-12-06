@@ -10,7 +10,10 @@ import { useAccountContext } from '../contexts/AccountContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useCoach } from '../hooks/useCoach';
 import { CoachChat, DEFAULT_ASKS, Orb } from '../components/coach/CoachChat';
-import { Rise } from '../components/futures/ui';
+import { Rise, money } from '../components/futures/ui';
+import { Cols } from '../components/futures/InsightsView';
+import { Line } from '../components/coach/CoachBlocks';
+import { byWeekday } from '../lib/coachContext';
 
 const TONE = { good: 'var(--i-up)', warn: 'var(--i-warn)', info: 'var(--i-tx-4)' } as const;
 
@@ -32,6 +35,16 @@ export function Coach() {
     ['CFD trades', String(cfd.length)], ['Futures trades', String(fut.length)], ['Tagged trades', String(tagged)],
     ['Trade notes', String(noted)], ['Journal days', String(dailyJournals.length)], ['Accounts', String(cfdAccounts.length + futAccounts.length)],
   ];
+
+  // Running P&L, one point per trade in time order
+  const curve = useMemo(() => {
+    let sum = 0;
+    return [...coach.rows].sort((x, y) => x.at.getTime() - y.at.getTime()).map(t => ({ label: t.at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), value: (sum += t.pnl) }));
+  }, [coach.rows]);
+  const days = useMemo(() => {
+    const g = byWeekday(coach.rows);
+    return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => g.find(x => x.label.startsWith(d))).filter(Boolean).map(x => ({ label: x!.label.slice(0, 3), value: x!.net, tip: `${money(x!.net, 0)} · ${x!.n} trades` }));
+  }, [coach.rows]);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -58,6 +71,19 @@ export function Coach() {
                 {sees.map(([l, v]) => <div key={l} className="ink-well px-3 py-2.5"><div className="text-[17px] ink-num">{v}</div><div className="text-[11px] ink-t3 mt-0.5">{l}</div></div>)}
               </div>
             </Rise>
+            {curve.length >= 2 && (
+              <Rise i={1} className="ink-card p-5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h3 className="text-[14px]">Running P&L</h3>
+                  <button disabled={coach.busy} onClick={() => coach.send('Show me my equity curve and what shaped it.')} className="text-[11px] ink-t3 cursor-pointer hover:opacity-80 disabled:cursor-default">Ask about it</button>
+                </div>
+                <div className="mt-4"><Line data={curve} height={96} fmt={v => money(v, 0)} /></div>
+                {days.length >= 2 && (<>
+                  <div className="ink-label mt-5 mb-2">By weekday</div>
+                  <Cols data={days} height={92} fmt={v => money(v, 0)} />
+                </>)}
+              </Rise>
+            )}
             {coach.insights.length > 0 && (
               <Rise i={2} className="ink-card p-5">
                 <h3 className="text-[14px]">Noticed in your journal</h3>

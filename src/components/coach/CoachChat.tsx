@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ArrowUp, RotateCcw } from 'lucide-react';
 import type { Coach } from '../../hooks/useCoach';
 import { EASE } from '../futures/ui';
+import { parseAnswer, ChartBlock, StatsBlock, OptionsBlock } from './CoachBlocks';
 
 /** The coach's mark: a soft green orb that breathes while it is thinking */
 export function Orb({ size = 28, live = false }: { size?: number; live?: boolean }) {
@@ -44,6 +45,28 @@ export function Md({ text }: { text: string }) {
   );
 }
 
+/** A full answer: prose with any charts and stat tiles the coach added, and follow-up choices on the latest one */
+export function Answer({ text, onPick, live, busy }: { text: string; onPick: (q: string) => void; live: boolean; busy: boolean }) {
+  const parts = useMemo(() => parseAnswer(text), [text]);
+  return (
+    <div className="space-y-2">
+      {parts.map((p, i) => p.t === 'md' ? <Md key={i} text={p.text} />
+        : p.t === 'chart' ? <ChartBlock key={i} spec={p.spec} />
+        : p.t === 'stats' ? <StatsBlock key={i} items={p.items} />
+        : live ? <OptionsBlock key={i} items={p.items} onPick={onPick} disabled={busy} /> : null)}
+    </div>
+  );
+}
+
+const TOPICS: { title: string; sub: string; ask: string }[] = [
+  { title: 'Full review', sub: 'Everything, with charts', ask: 'Give me a full review of my trading with charts.' },
+  { title: 'My equity curve', sub: 'How the account has moved', ask: 'Show me my equity curve and what shaped it.' },
+  { title: 'Best and worst', sub: 'Days, hours and markets', ask: 'Chart my best and worst days, hours and markets.' },
+  { title: 'Biggest leak', sub: 'What costs me the most', ask: 'What is my biggest leak? Show the numbers.' },
+  { title: 'Risk check', sub: 'Size, losses and limits', ask: 'Check my risk: loss sizes, drawdown and account limits.' },
+  { title: 'Next session plan', sub: 'Rules to trade by', ask: 'Build me a simple plan for my next session.' },
+];
+
 export const DEFAULT_ASKS = ['How did I trade this week?', 'What is my biggest leak?', 'What should I focus on next session?', 'Am I overtrading?'];
 
 export function CoachChat({ coach, asks = DEFAULT_ASKS, roomy = false }: { coach: Coach; asks?: string[]; roomy?: boolean }) {
@@ -67,22 +90,32 @@ export function CoachChat({ coach, asks = DEFAULT_ASKS, roomy = false }: { coach
               <Orb size={roomy ? 56 : 44} live />
               <h3 className={`${roomy ? 'text-[24px]' : 'text-[19px]'} ink-grad mt-5`}>Ask about your trading</h3>
               <p className="text-[13px] ink-t3 mt-1.5 max-w-[340px]">{rows.length ? `I have read all ${rows.length} of your trades, your tags, notes and account limits.` : 'Log a few trades and I can start finding your patterns.'}</p>
-              <div className={`grid gap-2 mt-6 w-full ${roomy ? 'sm:grid-cols-2 max-w-[520px]' : ''}`}>
-                {asks.map((a, i) => (
-                  <motion.button key={a} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 * i, ease: EASE }} onClick={() => submit(a)} className="ink-well text-left text-[13px] px-3.5 py-2.5 cursor-pointer hover:opacity-80 transition-opacity">{a}</motion.button>
+              {roomy ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-6 w-full max-w-[620px]">
+                  {TOPICS.map((t, i) => (
+                    <motion.button key={t.title} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 * i, ease: EASE }} onClick={() => submit(t.ask)} className="ink-well ink-lift text-left px-3.5 py-3 cursor-pointer">
+                      <div className="text-[13px]" style={{ color: 'var(--i-tx)', fontWeight: 500 }}>{t.title}</div>
+                      <div className="text-[11.5px] ink-t3 mt-0.5">{t.sub}</div>
+                    </motion.button>
+                  ))}
+                </div>
+              ) : null}
+              <div className={`grid gap-2 ${roomy ? 'mt-2 sm:grid-cols-2 max-w-[620px]' : 'mt-6'} w-full`}>
+                {(roomy ? asks.slice(0, 2) : asks).map((a, i) => (
+                  <motion.button key={a} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 + 0.05 * i, ease: EASE }} onClick={() => submit(a)} className="ink-well text-left text-[13px] px-3.5 py-2.5 cursor-pointer hover:opacity-80 transition-opacity">{a}</motion.button>
                 ))}
               </div>
             </div>
           ) : (
             <div className="space-y-5">
-              {messages.map(m => m.role === 'user' ? (
+              {messages.map((m, mi) => m.role === 'user' ? (
                 <motion.div key={m.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ ease: EASE, duration: 0.3 }} className="flex justify-end">
                   <div className="max-w-[85%] text-[13.5px] leading-relaxed px-3.5 py-2.5 rounded-2xl rounded-br-md whitespace-pre-wrap" style={{ background: 'var(--i-cta)', color: 'var(--i-cta-tx)' }}>{m.content}</div>
                 </motion.div>
               ) : (
                 <motion.div key={m.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ ease: EASE, duration: 0.35 }} className="flex gap-3">
                   <span className="mt-0.5"><Orb size={22} /></span>
-                  <div className={`min-w-0 flex-1 text-[13.5px] leading-relaxed ${m.error ? '' : 'ink-t2'}`} style={m.error ? { color: 'var(--i-warn)' } : undefined}><Md text={m.content} /></div>
+                  <div className={`min-w-0 flex-1 text-[13.5px] leading-relaxed ${m.error ? '' : 'ink-t2'}`} style={m.error ? { color: 'var(--i-warn)' } : undefined}>{m.error ? <Md text={m.content} /> : <Answer text={m.content} onPick={submit} live={mi === messages.length - 1} busy={busy} />}</div>
                 </motion.div>
               ))}
               <AnimatePresence>
