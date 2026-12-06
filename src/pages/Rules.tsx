@@ -335,7 +335,7 @@ export function Rules() {
                   ))}
                 </AnimatePresence>
               )}
-              {rules.length > 0 && <p className="text-[12px] ink-t3">Rules are checked against all your trades, CFD and futures together, using your local time. They are kept on this device.</p>}
+              {rules.length > 0 && <p className="text-[12px] ink-t3">Rules are checked against all your trades, CFD and futures together, using your local time. They are saved to your account.</p>}
             </div>
 
             <aside className="space-y-4 min-w-0">

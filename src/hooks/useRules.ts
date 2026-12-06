@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { RULE_TYPES, dayKey, starterRules, type Rule } from '../lib/rules';
+import { pushDoc, syncDoc } from '../lib/cloudDocs';
 
 export interface ChecklistItem { id: string; text: string }
 export interface RulesState {
@@ -37,8 +38,8 @@ function clean(raw: any): RulesState | null {
 }
 
 /**
- * Storage. Everything goes through this pair, so moving the rules to the
- * database later means replacing these two functions only.
+ * The copy in this browser. It paints the page at once and is the fallback when the account copy
+ * cannot be reached; the account copy (see cloudDocs) is what follows the trader between devices.
  */
 export function loadRules(userId: string): RulesState {
   try {
@@ -48,22 +49,28 @@ export function loadRules(userId: string): RulesState {
   return starter();
 }
 
+const trimmed = (state: RulesState): RulesState => {
+  const oldest = dayKey(new Date(Date.now() - KEEP_TICK_DAYS * 864e5));
+  return { ...state, ticks: Object.fromEntries(Object.entries(state.ticks).filter(([k, v]) => k >= oldest && v.length)) };
+};
+
 export function saveRules(userId: string, state: RulesState): boolean {
+  const doc = trimmed(state);
+  pushDoc(userId, 'rules', doc);
   try {
-    const oldest = dayKey(new Date(Date.now() - KEEP_TICK_DAYS * 864e5));
-    const ticks = Object.fromEntries(Object.entries(state.ticks).filter(([k, v]) => k >= oldest && v.length));
-    localStorage.setItem(KEY + userId, JSON.stringify({ ...state, ticks }));
+    localStorage.setItem(KEY + userId, JSON.stringify(doc));
     return true;
   } catch { return false; }
 }
 
-/** The trader's rules and pre-trade checklist, kept per user on this device */
+/** The trader's rules and pre-trade checklist, saved to their account */
 export function useRules() {
   const { user } = useAuth();
   const userId = user?.id || '';
   const [state, setState] = useState<RulesState>(() => (userId ? loadRules(userId) : starter()));
   const ref = useRef(state);
   const owner = useRef(userId);
+  const touched = useRef(false);
 
   useEffect(() => {
     if (owner.current === userId) return;
@@ -72,9 +79,25 @@ export function useRules() {
     ref.current = next; setState(next);
   }, [userId]);
 
+  // Line up with the account: its copy wins, otherwise this device's rules are uploaded
+  useEffect(() => {
+    touched.current = false;
+    return syncDoc(userId, 'rules', {
+      local: () => trimmed(ref.current),
+      touched: () => touched.current,
+      onAccount: data => {
+        const saved = clean(data);
+        if (!saved) return;
+        ref.current = saved; setState(saved);
+        try { localStorage.setItem(KEY + userId, JSON.stringify(saved)); } catch { /* the account copy is still shown */ }
+      },
+    });
+  }, [userId]);
+
   /** Apply a change and store it. Returns false when it could not be stored. */
   const commit = useCallback((change: (s: RulesState) => RulesState): boolean => {
     const next = change(ref.current);
+    touched.current = true;
     ref.current = next; setState(next);
     return owner.current ? saveRules(owner.current, next) : true;
   }, []);

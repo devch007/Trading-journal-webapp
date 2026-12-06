@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { Check, Settings as SettingsIcon } from 'lucide-react';
@@ -9,6 +9,7 @@ import { ThemeToggle } from '../components/ThemeToggle';
 import { PageHeader, Rise, CountUp, Field, money, tone, EASE } from '../components/futures/ui';
 import { getTradeDate } from '../lib/timeUtils';
 import { play } from '../lib/sound';
+import { pushDoc, syncDoc } from '../lib/cloudDocs';
 
 /** The same green avatar as the sidebar, larger */
 function Avatar({ name }: { name: string }) {
@@ -81,8 +82,29 @@ export function Profile() {
   const updateProfileData = (key: string, value: string) => {
     const updated = { ...profileData, [key]: value };
     setProfileData(updated);
-    localStorage.setItem('user_profile_data', JSON.stringify(updated));
+    profileTouched.current = true;
+    try { localStorage.setItem('user_profile_data', JSON.stringify(updated)); } catch { /* still saved to the account */ }
+    if (user?.id) pushDoc(user.id, 'profile', updated);
   };
+
+  // Saved to the account, so it follows you between devices. The account copy wins when there is one.
+  const profileTouched = useRef(false);
+  const profileRef = useRef(profileData);
+  profileRef.current = profileData;
+  useEffect(() => {
+    if (!user?.id) return;
+    profileTouched.current = false;
+    return syncDoc(user.id, 'profile', {
+      local: () => (Object.values(profileRef.current).some((v, i) => i < 3 && v) ? profileRef.current : null),
+      touched: () => profileTouched.current,
+      onAccount: data => {
+        if (!data || typeof data !== 'object') return;
+        const next = { ...profileRef.current, ...Object.fromEntries(Object.entries(data as Record<string, unknown>).filter(([, v]) => typeof v === 'string')) } as Record<string, string>;
+        setProfileData(next);
+        try { localStorage.setItem('user_profile_data', JSON.stringify(next)); } catch { /* shown from the account */ }
+      },
+    });
+  }, [user?.id]);
 
   const name = profileData.fullName || fallbackName;
 
@@ -154,7 +176,7 @@ export function Profile() {
             <Rise i={1}>
               <section className="ink-card p-5 sm:p-6">
                 <h2 className="text-[14px]">Your details</h2>
-                <p className="text-[12.5px] ink-t3 mt-1">Saved on this device as you leave each field.</p>
+                <p className="text-[12.5px] ink-t3 mt-1">Saved to your account as you leave each field.</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-5">
                   <EditableField label="Full name" value={profileData.fullName} placeholder={fallbackName} onChange={v => updateProfileData('fullName', v)} />
                   <Field label="Email" hint={user?.email_confirmed_at ? 'Verified' : undefined}>

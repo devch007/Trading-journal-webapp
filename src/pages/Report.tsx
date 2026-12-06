@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MotionConfig } from 'motion/react';
 import { ChevronLeft, ChevronRight, Printer, Sparkles } from 'lucide-react';
@@ -11,6 +11,7 @@ import { useFuturesTrades } from '../hooks/useFuturesTrades';
 import { useFuturesAccounts } from '../hooks/useFuturesAccounts';
 import { useAccountContext } from '../contexts/AccountContext';
 import { useAuth } from '../contexts/AuthContext';
+import { pushDoc, syncDoc } from '../lib/cloudDocs';
 import { PageHeader, Rise, Seg, Empty, money, tone } from '../components/futures/ui';
 import { Card, Nothing, Cols, HBars } from '../components/futures/InsightsView';
 import { normalize, overall, groupBy, byHour, bySession, findInsights, type CoachTrade, type Group } from '../lib/coachContext';
@@ -103,12 +104,31 @@ export function Report() {
   const label = weekLabel(start);
   const current = isSameWeek(start, new Date());
 
-  // Notes are kept on this device, one per user and week
+  // One note per week, saved to the account (the browser copy shows it at once and covers being offline)
   const key = notesKey(user?.id, start);
+  const docKey = `report_note:${format(start, 'yyyy-MM-dd')}`;
   const [notes, setNotes] = useState('');
-  useEffect(() => { try { setNotes(localStorage.getItem(key) || ''); } catch { setNotes(''); } }, [key]);
+  const notesTouched = useRef(false);
+  useEffect(() => {
+    let mine = '';
+    try { mine = localStorage.getItem(key) || ''; } catch { /* nothing saved here */ }
+    setNotes(mine);
+    notesTouched.current = false;
+    if (!user?.id) return;
+    return syncDoc(user.id, docKey, {
+      local: () => (mine.trim() ? { text: mine } : null),
+      touched: () => notesTouched.current,
+      onAccount: data => {
+        const text = typeof (data as any)?.text === 'string' ? (data as any).text : '';
+        setNotes(text);
+        try { if (text.trim()) localStorage.setItem(key, text); else localStorage.removeItem(key); } catch { /* shown from the account */ }
+      },
+    });
+  }, [key, docKey, user?.id]);
   const saveNotes = (v: string) => {
     setNotes(v);
+    notesTouched.current = true;
+    if (user?.id) pushDoc(user.id, docKey, { text: v });
     try { if (v.trim()) localStorage.setItem(key, v); else localStorage.removeItem(key); } catch { /* storage full or blocked: the note stays on screen only */ }
   };
 
@@ -235,7 +255,7 @@ export function Report() {
             </Card>
           </>)}
 
-          <Card i={8} title="Notes" right={<span className="rp-noprint">Saved on this device</span>} className={`rp-card rp-rise ${notes.trim() ? '' : 'rp-noprint'}`}>
+          <Card i={8} title="Notes" right={<span className="rp-noprint">Saved to your account</span>} className={`rp-card rp-rise ${notes.trim() ? '' : 'rp-noprint'}`}>
             <textarea className="ink-input rp-noprint" rows={5} value={notes} onChange={e => saveNotes(e.target.value)} placeholder="What will you keep doing, and what will you change next week?" aria-label="Notes for this week" />
             {/* A textarea cuts long text off on paper, so the printed copy uses plain text */}
             <p className="rp-printonly text-[13px] ink-t2 whitespace-pre-wrap break-words">{notes}</p>
