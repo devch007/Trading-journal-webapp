@@ -141,19 +141,27 @@ export function drawCard(canvas: HTMLCanvasElement, t: ShareTrade, o: CardOption
   const BG = '11,10,18';
   ctx.fillStyle = `rgb(${BG})`; ctx.fillRect(0, 0, W, H);
   if (o.photo && o.photoW && o.photoH) {
-    const rx = W * (o.shape === 'wide' ? 0.4 : 0.42), rw = W - rx, fade = W * (o.shape === 'wide' ? 0.3 : 0.2);
-    const sc = Math.max(rw / o.photoW, H / o.photoH) * Math.max(1, o.zoom ?? 1), w = o.photoW * sc, h = o.photoH * sc;
-    ctx.save(); round(ctx, 24, 24, W - 48, H - 48, 44); ctx.clip(); ctx.beginPath(); ctx.rect(rx, 0, rw, H); ctx.clip();
-    ctx.drawImage(o.photo, rx - (w - rw) * (o.px ?? 0.5), -(h - H) * (o.py ?? 0.5), w, h);
-    ctx.fillStyle = `rgba(${BG},${0.5 * dim})`; ctx.fillRect(rx, 0, rw, H);
+    // where the picture goes: the right side when wide, the lower right when portrait
+    const [ax, ay, fx, fy] = o.shape === 'wide' ? [0.3, 0, 0.3, 0] : o.shape === 'square' ? [0.36, 0.14, 0.24, 0.16] : [0.34, 0.42, 0.3, 0.16];
+    const rx = W * ax, ry = H * ay, rw = W - rx, rh = H - ry;
+    const sc = Math.max(rw / o.photoW, rh / o.photoH) * Math.max(1, o.zoom ?? 1), w = o.photoW * sc, h = o.photoH * sc;
+    ctx.save(); round(ctx, 24, 24, W - 48, H - 48, 44); ctx.clip(); ctx.beginPath(); ctx.rect(rx, ry, rw, rh); ctx.clip();
+    ctx.drawImage(o.photo, rx - (w - rw) * (o.px ?? 0.5), ry - (h - rh) * (o.py ?? 0.5), w, h);
+    ctx.fillStyle = `rgba(${BG},${0.45 * dim})`; ctx.fillRect(rx, ry, rw, rh);
     ctx.restore();
-    // the picture's left edge melts into the dark side
-    let g = ctx.createLinearGradient(rx, 0, rx + fade, 0);
-    g.addColorStop(0, `rgba(${BG},1)`); g.addColorStop(0.35, `rgba(${BG},${0.72 + 0.2 * dim})`); g.addColorStop(1, `rgba(${BG},0)`);
-    ctx.fillStyle = g; ctx.fillRect(rx - 1, 0, fade + 1, H);
-    g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, `rgba(${BG},${0.35 + 0.3 * dim})`); g.addColorStop(0.2, `rgba(${BG},0)`); g.addColorStop(0.78, `rgba(${BG},0)`); g.addColorStop(1, `rgba(${BG},${0.4 + 0.4 * dim})`);
-    ctx.fillStyle = g; ctx.fillRect(rx, 0, rw, H);
+    // the picture's edges melt into the dark side
+    let g = ctx.createLinearGradient(rx, 0, rx + W * fx, 0);
+    g.addColorStop(0, `rgba(${BG},1)`); g.addColorStop(0.4, `rgba(${BG},${0.5 + 0.3 * dim})`); g.addColorStop(1, `rgba(${BG},0)`);
+    ctx.fillStyle = g; ctx.fillRect(rx - 1, ry - 1, W * fx + 1, rh + 1);
+    if (fy) {
+      g = ctx.createLinearGradient(0, ry, 0, ry + H * fy);
+      g.addColorStop(0, `rgba(${BG},1)`); g.addColorStop(0.4, `rgba(${BG},${0.5 + 0.3 * dim})`); g.addColorStop(1, `rgba(${BG},0)`);
+      ctx.fillStyle = g; ctx.fillRect(rx - 1, ry - 1, rw + 1, H * fy + 1);
+    }
+    // a little shade behind the date and the footer
+    g = ctx.createLinearGradient(0, ry, 0, H);
+    g.addColorStop(0, `rgba(${BG},${fy ? 0 : 0.12 + 0.3 * dim})`); g.addColorStop(0.2, `rgba(${BG},0)`); g.addColorStop(0.8, `rgba(${BG},0)`); g.addColorStop(1, `rgba(${BG},${0.2 + 0.4 * dim})`);
+    ctx.fillStyle = g; ctx.fillRect(rx, ry, rw, rh);
   } else paintScene(ctx, W, H, o.scene, moodOf(t.pnl), W * 0.72, H * 0.6, Math.min(W, H) * 0.24);
   ctx.textBaseline = 'middle';
 
@@ -201,7 +209,7 @@ export function drawCard(canvas: HTMLCanvasElement, t: ShareTrade, o: CardOption
     : t.ticks != null && (!o.hideMoney || t.r != null) ? ['TICKS', signed(t.ticks)] : null;
   const prices = (o.showPrices !== false ? [t.entry ? ['Entry', t.entry] : null, t.exit ? ['Exit', t.exit] : null, t.held ? ['Held', t.held] : null] : []).filter(Boolean) as [string, string][];
   const caption = (o.caption || '').trim();
-  const colW = o.shape === 'wide' ? W * 0.46 : W * 0.54;
+  const colW = o.shape === 'wide' ? W * 0.44 : o.shape === 'square' ? W * 0.54 : W - P * 2;
 
   const top = hy + 70 * k0, bottom = H - P - 90 * k0;
   const layout = (k: number, y0: number, paint: boolean): number => {
