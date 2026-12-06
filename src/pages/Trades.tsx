@@ -556,7 +556,7 @@ export function Trades() {
 
         <main className="ink-page space-y-5">
           <Rise className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-            <h2 className="text-[30px] sm:text-[40px] leading-none"><span className="ink-grad">Every trade,</span><br /><span className="ink-t3">day by day.</span></h2>
+            <h2 className="text-[30px] sm:text-[40px] leading-[1.22]"><span className="ink-grad">Every trade,</span><br /><span className="ink-t3">day by day.</span></h2>
             <div className="flex items-center gap-2 flex-wrap">
               {accounts.length > 1 && (
                 <select className="ink-input !w-auto !py-1.5 !text-[12px] max-w-[200px]" value={selectedAccountId || ''} onChange={e => setSelectedAccountId(e.target.value)} aria-label="Account">

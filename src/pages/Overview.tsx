@@ -185,7 +185,7 @@ export function Overview() {
           <Rise className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
               <span className="ink-chip">{format(now, "EEEE, MMM d")}</span>
-              <h2 className="text-[30px] sm:text-[40px] leading-none mt-3"><span className="ink-grad">Good {hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}, {name}.</span><br />
+              <h2 className="text-[30px] sm:text-[40px] leading-[1.22] mt-3"><span className="ink-grad">Good {hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}, {name}.</span><br />
                 <span className="ink-t3">{scoped.length === 0 ? (modeName ? `No ${modeName} trades yet.` : "Let's log your first trade.") : todayRows.length ? <>Today you're <span className={tone(todayNet)}>{todayNet >= 0 ? "up" : "down"} {money(Math.abs(todayNet), 0).replace("+", "")}</span>.</> : last7 ? <>Last 7 days: <span className={tone(last7)}>{money(last7, 0)}</span>.</> : "No trades this week yet."}</span></h2>
             </div>
             {scoped.length > 0 && <Seg value={range} onChange={v => setRange(v)} options={RANGES} />}
