@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { motion, AnimatePresence, MotionConfig } from "motion/react";
-import { Plus, UploadCloud, Trash2, Tag, X, Layers, Search, Check, KeyRound } from "lucide-react";
+import { useSearchParams, useNavigate } from "react-router-dom";
+import { Plus, UploadCloud, Download, Trash2, Tag, X, Layers, Search, Check, KeyRound, MessageCircle, CalendarDays } from "lucide-react";
 import { format } from "date-fns";
 import "../styles/ink.css";
 import { ThemeToggle } from "../components/ThemeToggle";
@@ -11,6 +12,7 @@ import { ImportTradesModal } from "../components/ImportTradesModal";
 import { getTradeDate, normalizeImportedDateTime, parseDurationToMinutes, formatMinutesToDuration } from "../lib/timeUtils";
 import { analyzeTradeScreenshot, getAiApiKey, setAiApiKey, getGeminiApiKey, setGeminiApiKey } from "../lib/aiVision";
 import { play } from "../lib/sound";
+import { tradesToCsv, parseTradesCsv, parseCsvDate, splitDuplicates, tradeKey, rowKey, type CsvTradeRow, type CsvIssue } from "../lib/cfdCsv";
 import { EASE, money, tone, grad, Rise, CountUp, Seg, Field, Modal, PageHeader } from "../components/futures/ui";
 
 type Range = "7D" | "30D" | "90D" | "ALL";
@@ -19,15 +21,50 @@ type Row = { t: Trade; d: Date; pnl: number };
 
 const RANGES = [["7D", "7D"], ["30D", "30D"], ["90D", "90D"], ["ALL", "All"]] as const;
 const SIDES = [["ALL", "All"], ["BUY", "Buy"], ["SELL", "Sell"]] as const;
-const COLS = "grid-cols-[18px_60px_1.3fr_1.4fr_80px_1.6fr_150px]";
+const COLS = "grid-cols-[18px_60px_1.3fr_1.4fr_80px_1.6fr_150px_28px]";
 
 const tagsOf = (t: Trade): string[] => (Array.isArray(t.tags) ? t.tags : t.tag ? [t.tag] : []);
 const isBuy = (t: Trade) => t.action?.toUpperCase() === "BUY";
 const timeOf = (d: Date) => (d.getHours() || d.getMinutes() || d.getSeconds() ? format(d, "HH:mm") : "—");
 
+/** The question the coach is sent about one trade */
+function coachQuestion(t: Trade, d: Date, pnl: number) {
+  const day = format(d, d.getFullYear() === new Date().getFullYear() ? "MMM d" : "MMM d, yyyy");
+  const time = timeOf(d) === "—" ? "" : ` at ${timeOf(d)}`;
+  const amount = `${pnl < 0 ? "-" : pnl > 0 ? "+" : ""}$${Math.abs(pnl).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+  return `Review my ${t.symbol} ${isBuy(t) ? "buy" : "sell"} on ${day}${time} (${amount}). What did I do right and wrong?`;
+}
+
+const isCsvFile = (f: File) => /\.(csv|tsv|txt)$/i.test(f.name) || /csv|ms-excel|text\/plain|tab-separated/i.test(f.type);
+
+/** Broker exports are UTF-8 or, from MetaTrader, UTF-16 */
+async function readCsvText(file: File) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const enc = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "utf-8";
+  return new TextDecoder(enc).decode(bytes);
+}
+
+const issueLines = (errors: CsvIssue[], max = 5) => [
+  ...errors.slice(0, max).map(e => `Line ${e.line}: ${e.reason}`),
+  ...(errors.length > max ? [`And ${errors.length - max} more line${errors.length - max === 1 ? "" : "s"}.`] : []),
+];
+const nTrades = (n: number) => `${n} trade${n === 1 ? "" : "s"}`;
+
+/** A parsed CSV row in the shape the review dialog edits */
+const toReviewRow = (r: CsvTradeRow) => ({
+  symbol: r.symbol, type: r.side, volume: r.lots ?? "", entry_price: r.entry, exit_price: r.exit, profit: r.profit, commission: r.fees,
+  session: r.session || "Else", strategy: r.strategy, close_reason: "Unknown",
+  date_time: format(new Date(r.date), r.hasTime ? "yyyy.MM.dd HH:mm:ss" : "yyyy.MM.dd"), meta: r,
+});
+
+type CsvReview = { file: string; skipped: number; errors: CsvIssue[]; warnings: string[] };
+type ImportNote = { bad: boolean; title: string; lines: string[] };
+
 export function Trades() {
   const { trades: allTrades, loading, addTrade, deleteTrades, updateTrades } = useTrades();
   const { selectedAccountId, selectedAccount, accounts, setSelectedAccountId } = useAccountContext();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
 
   const [isTradeModalOpen, setIsTradeModalOpen] = useState(false);
   const [editingTrade, setEditingTrade] = useState<any>(null);
@@ -44,18 +81,29 @@ export function Trades() {
 
   // Filters
   const [q, setQ] = useState("");
-  const [filterSymbol, setFilterSymbol] = useState("ALL");
+  // The symbol and the single day live in the address (?symbol=EURUSD&date=2026-12-04), so links can set them
+  const urlSymbol = (params.get("symbol") || "").trim();
+  const urlDate = params.get("date") || "";
+  const filterDate = /^\d{4}-\d{2}-\d{2}$/.test(urlDate) && !isNaN(new Date(urlDate + "T12:00:00").getTime()) ? urlDate : null;
+  const patchParams = (patch: Record<string, string | null>) => setParams(prev => {
+    const next = new URLSearchParams(prev);
+    Object.entries(patch).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k)));
+    return next;
+  }, { replace: true });
+  const setFilterSymbol = (s: string) => patchParams({ symbol: s === "ALL" ? null : s });
   const [filterAction, setFilterAction] = useState<Side>("ALL");
   const [filterStrategy, setFilterStrategy] = useState("ALL");
   const [filterRange, setFilterRange] = useState<Range>("ALL");
   const [shownDays, setShownDays] = useState(10);
 
-  // Screenshot import
+  // Import from a screenshot or a CSV file
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractionError, setExtractionError] = useState<string | null>(null);
   const [extractedData, setExtractedData] = useState<{ trades: any[] } | null>(null);
+  const [csvReview, setCsvReview] = useState<CsvReview | null>(null);
+  const [importNote, setImportNote] = useState<ImportNote | null>(null);
   const [isAiConfigOpen, setIsAiConfigOpen] = useState(false);
   const [tempAiKey, setTempAiKey] = useState(getAiApiKey());
   const [tempGeminiKey, setTempGeminiKey] = useState(getGeminiApiKey());
@@ -83,17 +131,20 @@ export function Trades() {
 
   const uniqueSymbols = useMemo(() => Array.from(new Set(scoped.map(r => r.t.symbol))).sort(), [scoped]);
   const uniqueStrategies = useMemo(() => Array.from(new Set(scoped.map(r => r.t.strategy).filter(Boolean) as string[])).sort(), [scoped]);
-  useEffect(() => { if (filterSymbol !== "ALL" && !uniqueSymbols.includes(filterSymbol)) setFilterSymbol("ALL"); }, [uniqueSymbols, filterSymbol]);
+  const filterSymbol = urlSymbol ? uniqueSymbols.find(s => s.toUpperCase() === urlSymbol.toUpperCase()) ?? urlSymbol : "ALL";
+  // A symbol that is not in this account or period is dropped, once the trades have loaded
+  useEffect(() => { if (!loading && allTrades.length > 0 && filterSymbol !== "ALL" && !uniqueSymbols.includes(filterSymbol)) setFilterSymbol("ALL"); }, [uniqueSymbols, filterSymbol, loading, allTrades.length]);
   useEffect(() => { if (filterStrategy !== "ALL" && !uniqueStrategies.includes(filterStrategy)) setFilterStrategy("ALL"); }, [uniqueStrategies, filterStrategy]);
 
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return scoped.filter(({ t }) =>
+    return scoped.filter(({ t, d }) =>
       (filterSymbol === "ALL" || t.symbol === filterSymbol)
+      && (!filterDate || format(d, "yyyy-MM-dd") === filterDate)
       && (filterAction === "ALL" || t.action?.toUpperCase() === filterAction)
       && (filterStrategy === "ALL" || t.strategy === filterStrategy)
       && (!s || [t.symbol, t.strategy, t.session, t.notes, ...tagsOf(t)].some(x => x && String(x).toLowerCase().includes(s))));
-  }, [scoped, q, filterSymbol, filterAction, filterStrategy]);
+  }, [scoped, q, filterSymbol, filterDate, filterAction, filterStrategy]);
 
   // Drop picks that are no longer on screen
   useEffect(() => {
@@ -264,9 +315,107 @@ export function Trades() {
     });
   };
 
-  /* ───────── import from a screenshot ───────── */
+  /* ───────── import from a screenshot or a CSV file ───────── */
 
-  const handleImportClick = () => { setExtractionError(null); fileInputRef.current?.click(); };
+  const handleImportClick = () => { setExtractionError(null); setImportNote(null); fileInputRef.current?.click(); };
+
+  // A CSV is read here, then goes through the same review dialog as a screenshot before anything is saved
+  const handleCsvFile = async (file: File) => {
+    try {
+      const { rows, errors, warnings } = parseTradesCsv(await readCsvText(file));
+      const { fresh, duplicates } = splitDuplicates(rows, allTrades.filter(t => t.accountId === selectedAccountId));
+      if (fresh.length === 0) {
+        const none = rows.length === 0;
+        setImportNote({
+          bad: none,
+          title: none ? "No trades could be read from that file" : "Nothing new in that file",
+          lines: [
+            ...(none ? [] : [`${duplicates.length === 1 ? "The 1 trade in it is" : `All ${duplicates.length} trades in it are`} already in your journal, so nothing was imported.`]),
+            ...(errors.length && !none ? [`${errors.length} line${errors.length === 1 ? "" : "s"} could not be read.`] : []),
+            ...issueLines(errors),
+          ],
+        });
+        if (none) play('error');
+        return;
+      }
+      setCsvReview({ file: file.name, skipped: duplicates.length, errors, warnings });
+      setExtractedData({ trades: fresh.map(toReviewRow) });
+      setIsImportModalOpen(true);
+    } catch (error: any) {
+      setImportNote({ bad: true, title: "That file could not be read", lines: [error?.message || "Try exporting it again as a CSV file."] });
+      play('error');
+    }
+  };
+
+  const handleSaveCsvTrades = async (reviewed: any[]) => {
+    const review = csvReview;
+    const have = new Set(allTrades.filter(t => t.accountId === selectedAccountId).map(tradeKey));
+    let saved = 0, skipped = review?.skipped || 0;
+    const tail = () => [
+      ...(skipped > 0 ? [`${nTrades(skipped)} already in your journal ${skipped === 1 ? "was" : "were"} skipped.`] : []),
+      ...(review?.errors.length ? [`${review.errors.length} line${review.errors.length === 1 ? "" : "s"} could not be read and ${review.errors.length === 1 ? "was" : "were"} left out.`, ...issueLines(review.errors)] : []),
+    ];
+    try {
+      for (const t of reviewed) {
+        const src = t.meta as CsvTradeRow | undefined;
+        // What the file said, as checked in the dialog. Fees are never filled in from the account's rate here.
+        const fees = parseFloat(t.commission) || 0;
+        const pnl = Math.round(((parseFloat(t.profit) || 0) - fees) * 100) / 100;
+        const when = parseCsvDate(t.date_time, "DMY")?.date ?? (src ? new Date(src.date) : new Date());
+        const symbol = String(t.symbol || "").trim().toUpperCase();
+        const side: "BUY" | "SELL" = t.type === "SELL" ? "SELL" : "BUY";
+        if (have.has(rowKey({ symbol, side, date: when.toISOString(), pnl }))) { skipped++; continue; }
+
+        const reason = t.close_reason && t.close_reason !== "Unknown" ? t.close_reason : "";
+        const tags = [...(src?.tags || []), ...(reason && !(src?.tags || []).includes(reason) ? [reason] : [])];
+        const commission = fees > 0 ? fees : src?.commission ?? undefined;
+        await addTrade({
+          accountId: selectedAccountId || '',
+          date: when.toISOString(),
+          symbol,
+          action: side,
+          size: `${t.volume} Lot`,
+          entry: t.entry_price ? String(t.entry_price) : "",
+          exit: t.exit_price ? String(t.exit_price) : "",
+          result: pnl >= 0 ? `+$${pnl.toFixed(2)}` : `-$${Math.abs(pnl).toFixed(2)}`,
+          isPositive: pnl >= 0,
+          pnl,
+          session: t.session || "Else",
+          confidence: src?.confidence || "Medium",
+          duration: src?.duration || "",
+          tag: tags[0] || "",
+          tags,
+          strategy: t.strategy || "",
+          ...(commission != null ? { commission } : {}),
+          ...(src?.notes ? { notes: src.notes } : {}),
+          ...(src?.emotions.length ? { emotions: src.emotions } : {}),
+          ...(src?.rating != null ? { rating: src.rating } : {}),
+          ...(src?.checklist.length ? { checklist: src.checklist } : {}),
+          ...(src?.tradeType ? { tradeType: src.tradeType } : {}),
+          ...(src?.sentiment ? { sentiment: src.sentiment } : {}),
+        });
+        saved++;
+      }
+      setImportNote({ bad: false, title: saved > 0 ? `${nTrades(saved)} imported${review ? ` from ${review.file}` : ""}` : "Nothing was imported", lines: tail() });
+      if (saved > 0) play('success');
+    } catch (error: any) {
+      setImportNote({ bad: true, title: "Some trades were not saved", lines: [`${nTrades(saved)} saved before it stopped.${error?.message ? ` ${error.message}` : ""} Import the file again to add the rest; the saved ones will be skipped.`, ...tail()] });
+      play('error');
+    }
+  };
+
+  const handleExport = () => {
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + tradesToCsv(list.map(r => r.t))], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `tradex-cfd-trades${filterSymbol !== "ALL" ? `-${filterSymbol.replace(/[^A-Za-z0-9]+/g, "")}` : ""}${filterDate ? `-on-${filterDate}` : ""}-${format(new Date(), "yyyy-MM-dd")}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const askCoach = (r: Row) => navigate("/ai-engine?ask=" + encodeURIComponent(coachQuestion(r.t, r.d, r.pnl)));
 
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -278,6 +427,13 @@ export function Trades() {
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
+
+    if (isCsvFile(file)) {
+      await handleCsvFile(file);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+    setCsvReview(null);
 
     setIsExtracting(true);
     setExtractionError(null);
@@ -373,8 +529,10 @@ export function Trades() {
     { label: 'Avg win / loss', value: <><span className="ink-up">{money(stats.avgWin, 0)}</span><span className="ink-t4"> / </span><span className="ink-down">{stats.avgLoss ? money(-stats.avgLoss, 0) : '$0'}</span></>, sub: stats.avgLoss > 0 ? `${(stats.avgWin / stats.avgLoss).toFixed(2)}× payoff` : undefined },
     { label: 'Avg time in trade', value: stats.avgDuration, sub: stats.timed ? `from ${stats.timed} timed trade${stats.timed === 1 ? '' : 's'}` : 'no durations logged' },
   ];
-  const filtersOn = !!q || filterSymbol !== "ALL" || filterAction !== "ALL" || filterStrategy !== "ALL";
-  const clearFilters = () => { setQ(""); setFilterSymbol("ALL"); setFilterAction("ALL"); setFilterStrategy("ALL"); };
+  const filtersOn = !!q || filterSymbol !== "ALL" || !!filterDate || filterAction !== "ALL" || filterStrategy !== "ALL";
+  const clearFilters = () => { setQ(""); patchParams({ symbol: null, date: null }); setFilterAction("ALL"); setFilterStrategy("ALL"); };
+  const dayLabel = filterDate ? format(new Date(filterDate + "T12:00:00"), "EEE, MMM d, yyyy") : "";
+  const onlyPicked = selectedTradeIds.length === 1 ? list.find(r => r.t.id === selectedTradeIds[0]) : undefined;
   const allIds = list.map(r => r.t.id);
   const count = selectedTradeIds.length;
   const plural = count === 1 ? '' : 's';
@@ -383,7 +541,7 @@ export function Trades() {
     <MotionConfig reducedMotion="user">
       <div className="ink flex flex-col min-h-full -mb-16 pb-16">
         <PageHeader title="CFD trades" sub={selectedAccount ? `${selectedAccount.firm} — ${selectedAccount.name}` : undefined}>
-          <button className="ink-btn-ghost" onClick={handleImportClick} disabled={isExtracting} title="Import trades from a screenshot of your broker history">
+          <button className="ink-btn-ghost" onClick={handleImportClick} disabled={isExtracting} title="Import trades from a CSV file or a screenshot of your broker history">
             <UploadCloud className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{isExtracting ? 'Reading…' : 'Import'}</span>
           </button>
@@ -394,7 +552,7 @@ export function Trades() {
           <div className="hidden md:block"><ThemeToggle /></div>
         </PageHeader>
 
-        <input type="file" accept="image/png, image/jpeg, image/jpg" className="hidden" ref={fileInputRef} onChange={handleFileChange} />
+        <input type="file" accept=".csv,text/csv,image/png,image/jpeg,image/jpg" className="hidden" ref={fileInputRef} onChange={handleFileChange} />
 
         <main className="ink-page space-y-5">
           <Rise className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
@@ -405,6 +563,14 @@ export function Trades() {
                   {accounts.map(a => <option key={a.id} value={a.id}>{a.firm} — {a.name}</option>)}
                 </select>
               )}
+              <AnimatePresence initial={false}>
+                {filterDate && (
+                  <motion.button key="day" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.96 }} transition={{ duration: 0.2, ease: EASE }}
+                    className="ink-chip ink-chip-on cursor-pointer" style={{ padding: '6px 10px 6px 12px', fontSize: 12, borderRadius: 99 }} onClick={() => patchParams({ date: null })} title="Show every day again" aria-label={`Showing ${dayLabel} only. Remove this filter`}>
+                    <CalendarDays className="w-3 h-3" /> {dayLabel} only <X className="w-3 h-3" />
+                  </motion.button>
+                )}
+              </AnimatePresence>
               <Seg value={filterAction} onChange={v => setFilterAction(v)} options={SIDES} />
               <Seg value={filterRange} onChange={v => setFilterRange(v)} options={RANGES} />
             </div>
@@ -438,6 +604,17 @@ export function Trades() {
                     <button className="ink-btn-ghost ink-btn-sm" onClick={() => setExtractionError(null)}>Dismiss</button>
                     <button className="ink-btn ink-btn-sm" onClick={() => setIsAiConfigOpen(true)}><KeyRound className="w-3 h-3" /> Set up keys</button>
                   </div>
+                </div>
+              </motion.div>
+            )}
+            {importNote && (
+              <motion.div key="note" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.28, ease: EASE }} className="overflow-hidden">
+                <div className="ink-card px-5 py-4 flex flex-col sm:flex-row sm:items-start gap-3" style={importNote.bad ? { borderColor: 'color-mix(in srgb, var(--i-down) 30%, transparent)' } : undefined} role="status">
+                  <div className="min-w-0 flex-1">
+                    <div className={`text-[13px] ${importNote.bad ? 'ink-down' : ''}`}>{importNote.title}</div>
+                    {importNote.lines.map((x, i) => <div key={i} className="text-[12.5px] ink-t2 mt-0.5 break-words">{x}</div>)}
+                  </div>
+                  <button className="ink-btn-ghost ink-btn-sm shrink-0 self-start" onClick={() => setImportNote(null)}>Dismiss</button>
                 </div>
               </motion.div>
             )}
@@ -478,6 +655,11 @@ export function Trades() {
               )}
               <span className="flex-1" />
               {list.length > 0 && (
+                <button className="ink-btn-ghost ink-btn-sm shrink-0 self-start sm:self-auto" onClick={handleExport} title={`Download the ${nTrades(list.length)} shown here as a CSV file`}>
+                  <Download className="w-3 h-3" /> Export CSV
+                </button>
+              )}
+              {list.length > 0 && (
                 <span className="text-[12px] ink-t3 inline-flex items-center gap-2 cursor-pointer shrink-0" onClick={() => pick(allIds)}>
                   <Tick on={allIds.every(i => picked.has(i))} onClick={() => pick(allIds)} label="Select all" /> Select all
                 </span>
@@ -493,17 +675,17 @@ export function Trades() {
               {scoped.length === 0 ? (
                 <div className="py-12 px-6 text-center">
                   <h3 className="text-[17px]">{filterRange === "ALL" ? 'No trades here yet' : 'No trades in this period'}</h3>
-                  <p className="text-[13px] ink-t3 mt-1.5 max-w-sm mx-auto">Log a trade by hand, or import a screenshot of your broker history and check the trades it finds.</p>
+                  <p className="text-[13px] ink-t3 mt-1.5 max-w-sm mx-auto">Log a trade by hand, or import a CSV file or a screenshot of your broker history and check the trades it finds.</p>
                   <div className="flex items-center justify-center gap-2 mt-5 flex-wrap">
                     <button className="ink-btn" onClick={handleOpenNewTrade}><Plus className="w-3.5 h-3.5" /> Log trade</button>
-                    <button className="ink-btn-ghost" onClick={handleImportClick} disabled={isExtracting}><UploadCloud className="w-3.5 h-3.5" /> Import screenshot</button>
+                    <button className="ink-btn-ghost" onClick={handleImportClick} disabled={isExtracting}><UploadCloud className="w-3.5 h-3.5" /> Import CSV or screenshot</button>
                     {filterRange !== "ALL" && <button className="ink-btn-ghost" onClick={() => setFilterRange("ALL")}>Show all time</button>}
                   </div>
                 </div>
               ) : (
                 <div className="py-12 px-6 text-center">
-                  <h3 className="text-[17px]">Nothing matches</h3>
-                  <p className="text-[13px] ink-t3 mt-1.5">Try a different search or filter.</p>
+                  <h3 className="text-[17px]">{filterDate ? `No trades on ${dayLabel}` : 'Nothing matches'}</h3>
+                  <p className="text-[13px] ink-t3 mt-1.5">{filterDate ? 'Clear the filters to see every day.' : 'Try a different search or filter.'}</p>
                   {filtersOn && <button className="ink-btn-ghost mt-4" onClick={clearFilters}>Clear filters</button>}
                 </div>
               )}
@@ -531,9 +713,10 @@ export function Trades() {
                       <span className={`text-[17px] ink-num w-[110px] text-right ${tone(dayNet)}`}>{money(dayNet)}</span>
                     </div>
                     <div className={`hidden md:grid ${COLS} gap-3 px-6 pt-3 pb-2 ink-label`}>
-                      <span /><span>Time</span><span>Symbol</span><span>Entry → Exit</span><span>Session</span><span>Strategy & tags</span><span className="text-right">Net P&L</span>
+                      <span /><span>Time</span><span>Symbol</span><span>Entry → Exit</span><span>Session</span><span>Strategy & tags</span><span className="text-right">Net P&L</span><span />
                     </div>
-                    {rows.map(({ t, d, pnl }) => {
+                    {rows.map(row => {
+                      const { t, d, pnl } = row;
                       const tc = pnl > 0 ? 'var(--i-up)' : pnl < 0 ? 'var(--i-down)' : 'var(--i-tx-4)';
                       const tags = tagsOf(t);
                       const frac = Math.abs(pnl) / maxAbs;
@@ -565,6 +748,7 @@ export function Trades() {
                               <span className={`block ink-num text-[14px] ${tone(pnl)}`}>{money(pnl)}</span>
                               <span className="block h-[3px] rounded-full mt-1.5 ml-auto" style={{ width: `${Math.max(4, frac * 100)}%`, background: grad(tc, 'left') }} />
                             </span>
+                            <button type="button" className="ink-icon-btn -mr-1.5" onClick={e => { e.stopPropagation(); askCoach(row); }} title="Ask coach about this trade" aria-label={`Ask coach about this ${t.symbol} trade`}><MessageCircle className="w-3.5 h-3.5" /></button>
                           </div>
                           {/* mobile */}
                           <div className="md:hidden flex items-center gap-3 px-4 py-3">
@@ -578,6 +762,7 @@ export function Trades() {
                               <span className={`block text-[14px] ink-num ${tone(pnl)}`}>{money(pnl)}</span>
                               <span className="block text-[11px] ink-t3 ink-tnum">{t.size || '1.0 Lot'}</span>
                             </span>
+                            <button type="button" className="ink-icon-btn -mr-2 shrink-0" onClick={e => { e.stopPropagation(); askCoach(row); }} title="Ask coach about this trade" aria-label={`Ask coach about this ${t.symbol} trade`}><MessageCircle className="w-3.5 h-3.5" /></button>
                           </div>
                         </div>
                       );
@@ -620,6 +805,7 @@ export function Trades() {
                 ) : (
                   <>
                     <span className="text-[13px] whitespace-nowrap mr-1">{bulkError ? <span className="ink-down">That didn't work.</span> : <><span className="ink-num">{count}</span> selected</>}</span>
+                    {onlyPicked && <button className="ink-btn-ghost ink-btn-sm" onClick={() => askCoach(onlyPicked)} disabled={busy} title="Ask coach about this trade"><MessageCircle className="w-3 h-3" /><span className="hidden sm:inline">Ask coach</span></button>}
                     <button className="ink-btn-ghost ink-btn-sm" onClick={() => { resetBar(); setIsTagging(true); }} disabled={busy} title="Add a tag"><Tag className="w-3 h-3" /><span className="hidden sm:inline">Tag</span></button>
                     <button className="ink-btn-ghost ink-btn-sm" onClick={() => { resetBar(); setIsCommissioning(true); }} disabled={busy} title="Take a fee off each trade"><span className="ink-tnum">$</span><span className="hidden sm:inline">Fee</span></button>
                     {count > 1 && <button className="ink-btn-ghost ink-btn-sm" onClick={handleBulkClub} disabled={busy} title="Combine the selected trades into one"><Layers className="w-3 h-3" /><span className="hidden sm:inline">{busy ? 'Merging…' : 'Merge'}</span></button>}
@@ -642,8 +828,17 @@ export function Trades() {
         <ImportTradesModal
           isOpen={isImportModalOpen}
           onClose={() => setIsImportModalOpen(false)}
-          onSave={handleSaveImportedTrades}
+          onSave={csvReview ? handleSaveCsvTrades : handleSaveImportedTrades}
           initialData={extractedData}
+          source={csvReview ? 'csv' : 'screenshot'}
+          notice={csvReview && (csvReview.skipped > 0 || csvReview.errors.length > 0 || csvReview.warnings.length > 0) ? (
+            <div className="space-y-1">
+              {csvReview.skipped > 0 && <div>{nTrades(csvReview.skipped)} in {csvReview.file} {csvReview.skipped === 1 ? 'is' : 'are'} already in your journal and {csvReview.skipped === 1 ? 'was' : 'were'} skipped.</div>}
+              {csvReview.warnings.map(w => <div key={w} style={{ color: 'var(--i-warn)' }}>{w}</div>)}
+              {csvReview.errors.length > 0 && <div>{csvReview.errors.length} line{csvReview.errors.length === 1 ? '' : 's'} could not be read and will not be imported.</div>}
+              {issueLines(csvReview.errors).map(x => <div key={x} className="ink-t3 ink-tnum">{x}</div>)}
+            </div>
+          ) : undefined}
         />
 
         {/* Keys for reading screenshots */}

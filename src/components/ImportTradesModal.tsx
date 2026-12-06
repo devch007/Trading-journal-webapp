@@ -17,6 +17,8 @@ export interface ExtractedTrade {
   strategy?: string;
   date_time?: string; // e.g. "2026.04.03 14:30" extracted from screenshot
   close_reason?: string; // e.g. "Market", "Stop loss", "Take profit"
+  /** Anything the importer wants back unchanged when the row is saved (CSV rows carry their parsed source here) */
+  meta?: unknown;
 }
 
 interface ImportTradesModalProps {
@@ -24,9 +26,14 @@ interface ImportTradesModalProps {
   onClose: () => void;
   onSave: (trades: any[]) => void;
   initialData?: { trades: any[] } | null;
+  /** Where the rows came from. Changes the wording, and for a CSV the fees are taken as written. */
+  source?: 'screenshot' | 'csv';
+  /** Shown above the rows: skipped duplicates, lines that could not be read */
+  notice?: React.ReactNode;
 }
 
-export function ImportTradesModal({ isOpen, onClose, onSave, initialData }: ImportTradesModalProps) {
+export function ImportTradesModal({ isOpen, onClose, onSave, initialData, source = 'screenshot', notice }: ImportTradesModalProps) {
+  const fromCsv = source === 'csv';
   const [trades, setTrades] = useState<ExtractedTrade[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const { strategies } = useStrategies();
@@ -42,13 +49,14 @@ export function ImportTradesModal({ isOpen, onClose, onSave, initialData }: Impo
             volume: t.volume || '',
             entry_price: t.entry_price || '',
             exit_price: t.exit_price || '',
-            profit: t.profit || '',
+            profit: t.profit ?? '',
             session: t.session || 'Else',
             commission: t.commission || 0,
             confidence: t.confidence || 'High',
             strategy: t.strategy || '',
             date_time: t.date_time || '',
             close_reason: t.close_reason || 'Unknown',
+            meta: t.meta,
           }))
         );
       } else {
@@ -160,6 +168,7 @@ export function ImportTradesModal({ isOpen, onClose, onSave, initialData }: Impo
       strategy: t.strategy || '',
       date_time: t.date_time || '',
       close_reason: t.close_reason || 'Unknown',
+      meta: t.meta,
     }));
     onSave(cleanedTrades);
     onClose();
@@ -175,7 +184,7 @@ export function ImportTradesModal({ isOpen, onClose, onSave, initialData }: Impo
       onClose={onClose}
       width={1180}
       title="Check the trades before saving"
-      sub="These were read from your screenshot. Fix anything that looks wrong, then save."
+      sub={fromCsv ? "These were read from your CSV file. Fix anything that looks wrong, then save." : "These were read from your screenshot. Fix anything that looks wrong, then save."}
       footer={
         <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full">
           <div className="flex items-center gap-6 sm:mr-auto">
@@ -196,6 +205,7 @@ export function ImportTradesModal({ isOpen, onClose, onSave, initialData }: Impo
         </div>
       }
     >
+      {notice && <div className="ink-well px-4 py-3 mb-4 text-[12.5px] ink-t2">{notice}</div>}
       <div className="lg:overflow-x-auto ink-scroll">
         <div className="lg:min-w-[1080px]">
           {trades.length > 0 && (
@@ -239,7 +249,7 @@ export function ImportTradesModal({ isOpen, onClose, onSave, initialData }: Impo
                   <Cell label="Symbol">
                     <div className="flex gap-1">
                       <input type="text" value={trade.symbol} onChange={(e) => handleChange(trade.id, 'symbol', e.target.value.toUpperCase())} placeholder="EURUSD" className={`${INPUT} min-w-0 flex-1`} />
-                      {trade.confidence && (
+                      {trade.confidence && !fromCsv && (
                         <select
                           value={trade.confidence}
                           onChange={(e) => handleChange(trade.id, 'confidence', e.target.value)}
@@ -326,7 +336,7 @@ export function ImportTradesModal({ isOpen, onClose, onSave, initialData }: Impo
                 <Layers className="w-3.5 h-3.5" /> Merge {selectedIds.length} into one
               </button>
             )}
-            <span className="text-[12px] ink-t4">Leave fees at 0 to use your account's commission rate.</span>
+            <span className="text-[12px] ink-t4">{fromCsv ? "Fees come off the profit. Leave them at 0 when the profit is already net." : "Leave fees at 0 to use your account's commission rate."}</span>
           </div>
         </div>
       </div>
