@@ -24,6 +24,8 @@ const Settings = lazy(() => import('./pages/Settings').then(m => ({ default: m.S
 const Goals = lazy(() => import('./pages/Goals').then(m => ({ default: m.Goals })));
 const Calendar = lazy(() => import('./pages/Calendar').then(m => ({ default: m.Calendar })));
 const Rules = lazy(() => import('./pages/Rules').then(m => ({ default: m.Rules })));
+const PublicProfileEditor = lazy(() => import('./pages/PublicProfileEditor').then(m => ({ default: m.PublicProfileEditor })));
+const PublicProfile = lazy(() => import('./pages/PublicProfile').then(m => ({ default: m.PublicProfile })));
 const Report = lazy(() => import('./pages/Report').then(m => ({ default: m.Report })));
 const ResetPassword = lazy(() => import('./pages/ResetPassword').then(m => ({ default: m.ResetPassword })));
 const Login = lazy(() => import('./pages/Login').then(m => ({ default: m.Login })));
@@ -72,6 +74,7 @@ export default function App() {
                 <Routes>
                   <Route path="/login" element={<Login />} />
                   <Route path="/reset-password" element={<ResetPassword />} />
+                  <Route path="/u/:handle" element={<PublicProfile />} />
                   <Route path="/onboarding" element={<ProtectedRoute><Onboarding /></ProtectedRoute>} />
                   <Route path="/" element={<ProtectedRoute><Layout /></ProtectedRoute>}>
                     <Route index element={<Navigate to="/dashboard" replace />} />
@@ -86,6 +89,7 @@ export default function App() {
                     <Route path="report" element={<Report />} />
                     <Route path="settings" element={<Settings />} />
                     <Route path="profile" element={<Profile />} />
+                    <Route path="public-profile" element={<PublicProfileEditor />} />
                     <Route path="*" element={<Navigate to="/dashboard" replace />} />
                   </Route>
                 </Routes>

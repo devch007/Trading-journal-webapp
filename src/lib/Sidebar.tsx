@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { motion } from "motion/react";
-import { TrendingUp, LayoutGrid, Sparkles, Wallet, Target, Search, PanelLeftClose, PanelLeft, LogOut, Settings, CandlestickChart, Volume2, VolumeX, CalendarDays, ShieldCheck, FileText } from "lucide-react";
+import { TrendingUp, LayoutGrid, Sparkles, Wallet, Target, Search, PanelLeftClose, PanelLeft, LogOut, Settings, CandlestickChart, Volume2, VolumeX, CalendarDays, ShieldCheck, FileText, Globe } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { soundEnabled, setSoundEnabled } from "./sound";
 
@@ -20,6 +20,7 @@ const SECTIONS = [
     { title: "Goals", icon: Target, href: "/goals", shortcut: "5" },
     { title: "Rules", icon: ShieldCheck, href: "/rules", shortcut: "7" },
     { title: "Weekly report", icon: FileText, href: "/report", shortcut: "8" },
+    { title: "Public profile", icon: Globe, href: "/public-profile", shortcut: "" },
   ] },
   { title: "System", items: [
     { title: "Settings", icon: Settings, href: "/settings", shortcut: "9" },
@@ -75,11 +76,11 @@ export function Sidebar({ isMobileOpen, setIsMobileOpen }: SidebarProps) {
               {section.items.map(item => {
                 const on = isActive(item.href);
                 return (
-                  <Link key={item.href} to={item.href} data-on={on} onClick={() => setIsMobileOpen?.(false)} title={slim ? `${item.title} (${item.shortcut})` : undefined} className={`ink-nav group ${slim ? "justify-center !px-0" : ""}`}>
+                  <Link key={item.href} to={item.href} data-on={on} onClick={() => setIsMobileOpen?.(false)} title={slim ? (item.shortcut ? `${item.title} (${item.shortcut})` : item.title) : undefined} className={`ink-nav group ${slim ? "justify-center !px-0" : ""}`}>
                     {on && <motion.span layoutId="nav-pill" className="ink-nav-pill absolute inset-0 rounded-[12px] border" transition={{ type: "spring", stiffness: 420, damping: 36 }} />}
                     {on && <motion.span layoutId="nav-dot" className="absolute -left-3 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full" style={{ background: "linear-gradient(180deg, var(--i-violet), var(--i-up))", boxShadow: "0 0 12px var(--i-violet)" }} transition={{ type: "spring", stiffness: 420, damping: 36 }} />}
                     <span className="ink-nav-ic relative"><item.icon className="w-[15px] h-[15px]" /></span>
-                    {!slim && <><span className="relative flex-1 truncate" style={{ fontWeight: on ? 500 : 400 }}>{item.title}</span><span className="relative ink-kbd opacity-0 group-hover:opacity-100 transition-opacity">{item.shortcut}</span></>}
+                    {!slim && <><span className="relative flex-1 truncate" style={{ fontWeight: on ? 500 : 400 }}>{item.title}</span>{item.shortcut && <span className="relative ink-kbd opacity-0 group-hover:opacity-100 transition-opacity">{item.shortcut}</span>}</>}
                   </Link>
                 );
               })}

@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import '../styles/ink.css';
 import { Sidebar } from '../lib/Sidebar';
 import { CommandPalette } from './CommandPalette';
+import { PublicProfileSync } from './PublicProfileSync';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
 import { installTapSound, play } from '../lib/sound';
 
@@ -36,6 +37,7 @@ export function Layout() {
       </AnimatePresence>
 
       <Sidebar isMobileOpen={isMobileOpen} setIsMobileOpen={setIsMobileOpen} />
+      <PublicProfileSync />
 
       <main className="flex-1 flex flex-col h-full overflow-hidden relative z-10 w-full max-w-full min-w-0">
         <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar pb-16 w-full max-w-full min-w-0">

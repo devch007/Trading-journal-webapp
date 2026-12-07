@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 import { Link } from 'react-router-dom';
-import { Check, Settings as SettingsIcon } from 'lucide-react';
+import { Check, Globe, Settings as SettingsIcon } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTrades } from '../hooks/useTrades';
 import { useAccountContext } from '../contexts/AccountContext';
@@ -144,6 +144,7 @@ export function Profile() {
     <MotionConfig reducedMotion="user">
       <div className="ink flex flex-col min-h-full -mb-16 pb-16">
         <PageHeader title="Profile">
+          <Link to="/public-profile" className="ink-btn-ghost"><Globe className="w-3.5 h-3.5" /><span className="hidden sm:inline">Public profile</span></Link>
           <Link to="/settings" className="ink-btn-ghost"><SettingsIcon className="w-3.5 h-3.5" /><span className="hidden sm:inline">Settings</span></Link>
           <div className="hidden md:block"><ThemeToggle /></div>
         </PageHeader>
