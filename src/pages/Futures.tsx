@@ -431,7 +431,7 @@ function JournalView({ trades, journals, day, setDay, onOpen, onNew, onImport, o
               className="ink-row relative flex items-center gap-3 sm:gap-4 px-5 sm:px-6 py-3 border-t cursor-pointer" style={{ borderColor: 'var(--i-line)' }}>
               <span className="absolute left-0 top-2.5 bottom-2.5 w-[3px] rounded-r-full" style={{ background: grad(tc, 'bottom') }} />
               <span className="w-[52px] shrink-0"><span className="block text-[13px] ink-tnum ink-t2">{format(new Date(t.date), 'HH:mm')}</span>{t.durationMinutes != null && <span className="block text-[11px] ink-t4 ink-tnum">{fmtDuration(t.durationMinutes)}</span>}</span>
-              <span className="flex items-center gap-2 shrink-0 sm:w-[170px]"><span className="text-[13px]" style={{ fontWeight: 600 }}>{t.symbol}</span><SideChip direction={t.direction} /><span className="text-[12px] ink-t3 ink-tnum">×{t.contracts}</span></span>
+              <span className="flex items-center gap-2 min-w-0 max-w-full sm:shrink-0 sm:w-[170px]"><span className="text-[13px] truncate min-w-0" title={t.symbol} style={{ fontWeight: 600 }}>{t.symbol}</span><span className="shrink-0 inline-flex"><SideChip direction={t.direction} /></span><span className="text-[12px] ink-t3 ink-tnum shrink-0">×{t.contracts}</span></span>
               <span className="hidden md:block text-[13px] ink-tnum ink-t2 w-[190px] shrink-0 truncate">{t.entry} <span style={{ color: tc }}>→</span> {t.exit}</span>
               <span className="hidden sm:flex flex-1 items-center gap-1 min-w-0 overflow-hidden">
                 {chips.slice(0, 2).map(x => <span key={x} className="ink-chip truncate">{x}</span>)}
@@ -638,7 +638,7 @@ function TradesView({ trades, loading, range, setRange, onOpen, onDelete, accoun
                       <div className={`hidden md:grid ${COLS} gap-3 px-6 py-3 items-center text-[13px]`}>
                         <Tick on={picked.has(t.id)} onClick={() => pick([t.id])} label="Select trade" />
                         <span><span className="block ink-tnum ink-t2">{format(new Date(t.date), 'HH:mm')}</span>{t.durationMinutes != null && <span className="block text-[11px] ink-t4 ink-tnum">{fmtDuration(t.durationMinutes)}</span>}</span>
-                        <span className="flex items-center gap-2 min-w-0"><SymbolBadge symbol={t.symbol} color={tc} /><span style={{ fontWeight: 600 }}>{t.symbol}</span><SideChip direction={t.direction} /><span className="text-[12px] ink-t3 ink-tnum">×{t.contracts}</span></span>
+                        <span className="flex items-center gap-2 min-w-0"><SymbolBadge symbol={t.symbol} color={tc} /><span className="truncate min-w-0" title={t.symbol} style={{ fontWeight: 600 }}>{t.symbol}</span><span className="shrink-0 inline-flex"><SideChip direction={t.direction} /></span><span className="text-[12px] ink-t3 ink-tnum shrink-0">×{t.contracts}</span></span>
                         <span className="ink-tnum ink-t2 truncate">{t.entry} <span style={{ color: tc }}>→</span> {t.exit}</span>
                         <span className={`text-right ink-tnum ${tone(t.ticks)}`}>{signed(t.ticks)}</span>
                         <span className={`text-right ink-tnum ${t.rMultiple == null ? 'ink-t4' : tone(t.rMultiple)}`}>{t.rMultiple == null ? '—' : signed(t.rMultiple, 'R')}</span>
@@ -658,7 +658,7 @@ function TradesView({ trades, loading, range, setRange, onOpen, onDelete, accoun
                         <Tick on={picked.has(t.id)} onClick={() => pick([t.id])} label="Select trade" />
                         <span className="text-[12px] ink-tnum ink-t3 w-10 shrink-0">{format(new Date(t.date), 'HH:mm')}</span>
                         <span className="min-w-0 flex-1">
-                          <span className="flex items-center gap-1.5 text-[13px]" style={{ fontWeight: 600 }}>{t.symbol} <SideChip direction={t.direction} /> <span className="ink-t3" style={{ fontWeight: 400 }}>×{t.contracts}</span></span>
+                          <span className="flex items-center gap-1.5 text-[13px] min-w-0" style={{ fontWeight: 600 }}><span className="truncate min-w-0">{t.symbol}</span><span className="shrink-0 inline-flex"><SideChip direction={t.direction} /></span><span className="ink-t3 shrink-0" style={{ fontWeight: 400 }}>×{t.contracts}</span></span>
                           <span className="block text-[11px] ink-t3 ink-tnum truncate mt-0.5">{t.entry} → {t.exit}{chips[0] ? ` · ${chips[0]}` : ''}</span>
                         </span>
                         <span className="text-right shrink-0">
