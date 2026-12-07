@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { MotionConfig } from 'motion/react';
 import { ArrowRight } from 'lucide-react';
 import '../styles/ink.css';
+import { Logo } from '../components/Logo';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { BootScreen } from '../components/BootScreen';
 import { PublicProfileView } from '../components/PublicProfileView';
@@ -46,7 +47,7 @@ export function PublicProfile() {
       <div className="ink h-dvh overflow-y-auto">
         <header className="max-w-[1080px] mx-auto px-4 sm:px-8 h-[68px] flex items-center justify-between gap-3">
           <Link to="/" className="flex items-center gap-2.5" aria-label="TradeX home">
-            <span className="w-8 h-8 rounded-[10px] flex items-center justify-center text-[14px] text-white" style={{ background: 'linear-gradient(140deg, #7c5cff, #b06bff 55%, #34e2a0)', fontWeight: 700 }}>X</span>
+            <Logo size={32} />
             <span className="text-[17px]" style={{ fontWeight: 600, letterSpacing: '-0.04em' }}>TradeX</span>
           </Link>
           <div className="flex items-center gap-2">

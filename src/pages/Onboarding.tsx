@@ -7,6 +7,7 @@ import { EASE, Rise } from '../components/futures/ui';
 import { Orb } from '../components/coach/CoachChat';
 import { play } from '../lib/sound';
 import '../styles/ink.css';
+import { Logo } from '../components/Logo';
 
 const LEVELS = [
   ['Beginner', 'Still learning the basics, or under a year of live trading.'],
@@ -52,7 +53,7 @@ export function Onboarding() {
 
         <div className="relative w-full max-w-[440px]">
           <Rise i={0} className="flex items-center justify-center gap-2.5 mb-7">
-            <span className="w-9 h-9 rounded-[11px] flex items-center justify-center text-[15px]" style={{ background: 'var(--i-cta)', color: 'var(--i-cta-tx)', fontWeight: 700 }}>X</span>
+            <Logo size={36} />
             <span className="text-[20px]" style={{ fontWeight: 600, letterSpacing: '-0.04em', color: 'var(--i-tx)' }}>TradeX</span>
           </Rise>
 

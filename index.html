@@ -23,7 +23,7 @@
       .boot-mark { position: relative; width: 104px; height: 104px; display: grid; place-items: center; }
       .boot-ring { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 0deg, transparent 0 58%, var(--b-v) 80%, var(--b-g) 100%); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px)); mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px)); animation: boot-spin 1.5s linear infinite; }
       .boot-ring2 { inset: -13px; opacity: .35; background: conic-gradient(from 180deg, transparent 0 74%, var(--b-g) 100%); animation: boot-spin 3.4s linear infinite reverse; }
-      .boot-tile { width: 62px; height: 62px; border-radius: 19px; display: grid; place-items: center; font-size: 27px; font-weight: 700; color: #fff; background: linear-gradient(140deg, #7c5cff, #a77bff 55%, #34e2a0 135%); box-shadow: 0 12px 40px rgb(124 92 255 / .5), inset 0 1px 0 rgb(255 255 255 / .4); animation: boot-breathe 2.4s ease-in-out infinite; }
+      .boot-tile { width: 62px; height: 62px; border-radius: 19px; display: grid; place-items: center; background: #6d54f5; box-shadow: 0 12px 40px rgb(109 84 245 / .45); animation: boot-breathe 2.4s ease-in-out infinite; }
       .boot-name { margin-top: 20px; font-size: 25px; font-weight: 600; letter-spacing: -.045em; }
       .boot-chart { width: 240px; height: 72px; margin-top: 26px; overflow: visible; }
       .boot-bars rect { fill: var(--b-v); opacity: .16; transform-box: fill-box; transform-origin: 50% 100%; animation: boot-rise 2.8s ease-in-out infinite; }
@@ -39,7 +39,7 @@
       @keyframes boot-in { from { opacity: 0; transform: translateY(10px) scale(.97); } }
       @keyframes boot-late { from { opacity: 0; } }
       @keyframes boot-spin { to { transform: rotate(360deg); } }
-      @keyframes boot-breathe { 50% { transform: scale(1.06); box-shadow: 0 16px 56px rgb(124 92 255 / .7), inset 0 1px 0 rgb(255 255 255 / .4); } }
+      @keyframes boot-breathe { 50% { transform: scale(1.06); box-shadow: 0 16px 56px rgb(109 84 245 / .6); } }
       @keyframes boot-drift { to { transform: translate(7vmax, 5vmax) scale(1.12); } }
       @keyframes boot-pan { to { background-position: 44px 44px; } }
       @keyframes boot-draw { 0% { stroke-dashoffset: 1; } 68%, 100% { stroke-dashoffset: 0; } }
@@ -69,7 +69,7 @@
   <div class="boot-aurora" aria-hidden="true"><i></i><i></i><i></i></div>
   <div class="boot-grid" aria-hidden="true"></div>
   <div class="boot-core">
-    <div class="boot-mark" aria-hidden="true"><span class="boot-ring"></span><span class="boot-ring boot-ring2"></span><span class="boot-tile">X</span></div>
+    <div class="boot-mark" aria-hidden="true"><span class="boot-ring"></span><span class="boot-ring boot-ring2"></span><span class="boot-tile"><svg viewBox="0 0 48 48" width="62" height="62"><path d="M14.5 14.5 20.5 20.5M27.5 27.5 33.5 33.5" stroke="#fff" stroke-opacity=".55" stroke-width="5.2" stroke-linecap="round"></path><path d="M14.5 33.5 32.5 15.5" stroke="#fff" stroke-width="5.2" stroke-linecap="round"></path><path d="M22 14.5H33.5V26" stroke="#fff" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" fill="none"></path></svg></span></div>
     <div class="boot-name">TradeX</div>
     <svg class="boot-chart" viewBox="0 0 240 72" aria-hidden="true">
       <defs>

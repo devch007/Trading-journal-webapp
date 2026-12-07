@@ -12,7 +12,7 @@ export function BootScreen({ label, late }: { label: string; late?: boolean }) {
       <div className="boot-aurora" aria-hidden><i></i><i></i><i></i></div>
       <div className="boot-grid" aria-hidden></div>
       <div className="boot-core">
-        <div className="boot-mark" aria-hidden><span className="boot-ring"></span><span className="boot-ring boot-ring2"></span><span className="boot-tile">X</span></div>
+        <div className="boot-mark" aria-hidden><span className="boot-ring"></span><span className="boot-ring boot-ring2"></span><span className="boot-tile"><svg viewBox="0 0 48 48" width="62" height="62"><path d="M14.5 14.5 20.5 20.5M27.5 27.5 33.5 33.5" stroke="#fff" strokeOpacity=".55" strokeWidth="5.2" strokeLinecap="round"></path><path d="M14.5 33.5 32.5 15.5" stroke="#fff" strokeWidth="5.2" strokeLinecap="round"></path><path d="M22 14.5H33.5V26" stroke="#fff" strokeWidth="5.2" strokeLinecap="round" strokeLinejoin="round" fill="none"></path></svg></span></div>
         <div className="boot-name">TradeX</div>
         <svg className="boot-chart" viewBox="0 0 240 72" aria-hidden>
           <defs>

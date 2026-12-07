@@ -136,7 +136,6 @@
   /* Sidebar: a violet wash from the top, icon tiles, and a lit pill on the page you are on */
   .ink-side { background: radial-gradient(120% 34% at 0% 0%, color-mix(in srgb, var(--i-violet) 15%, transparent), transparent 70%), linear-gradient(180deg, color-mix(in srgb, var(--i-violet) 4%, var(--i-panel)), var(--i-panel) 45%); }
   .dark .ink-side { box-shadow: inset -1px 0 0 rgb(255 255 255 / .03), 12px 0 40px rgb(0 0 0 / .25); }
-  .ink-side-logo { font-weight: 700; color: #fff; background: linear-gradient(140deg, #7c5cff, #a77bff 55%, #34e2a0 130%); box-shadow: 0 6px 18px rgb(124 92 255 / .42), inset 0 1px 0 rgb(255 255 255 / .35); }
   .ink-side-search { background: var(--i-raised); border-color: var(--i-line); box-shadow: inset 0 1px 0 rgb(var(--i-hi) / .04); transition: border-color .2s var(--i-ease), box-shadow .25s var(--i-ease); }
   .ink-side-search:hover { border-color: color-mix(in srgb, var(--i-violet) 40%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--i-violet) 10%, transparent); }
   .ink-side-user { background: linear-gradient(180deg, rgb(var(--i-hi) / .05), rgb(var(--i-hi) / .015)); border-color: var(--i-line); box-shadow: inset 0 1px 0 rgb(var(--i-hi) / .05); }

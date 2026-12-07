@@ -243,8 +243,16 @@ export function drawCard(canvas: HTMLCanvasElement, t: ShareTrade, o: CardOption
 
   // header: brand on the left, date on the right
   const hy = P + 22 * k0;
-  round(ctx, P, hy - 30 * k0, 60 * k0, 60 * k0, 17 * k0); ctx.fillStyle = '#fff'; ctx.fill();
-  ctx.fillStyle = '#0b0a12'; ctx.font = `700 ${29 * k0}px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText('X', P + 30 * k0, hy + 2);
+  round(ctx, P, hy - 30 * k0, 60 * k0, 60 * k0, 17 * k0); ctx.fillStyle = '#6d54f5'; ctx.fill();
+  {
+    // the logo's X, drawn on a 48-unit grid inside the tile
+    const u = (60 * k0) / 48, lx = P, ly = hy - 30 * k0;
+    const stroke = (pts: number[], color: string) => { ctx.beginPath(); ctx.moveTo(lx + pts[0] * u, ly + pts[1] * u); for (let i = 2; i < pts.length; i += 2) ctx.lineTo(lx + pts[i] * u, ly + pts[i + 1] * u); ctx.strokeStyle = color; ctx.stroke(); };
+    ctx.save(); ctx.lineWidth = 5.2 * u; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    stroke([14.5, 14.5, 20.5, 20.5], 'rgba(255,255,255,.55)'); stroke([27.5, 27.5, 33.5, 33.5], 'rgba(255,255,255,.55)');
+    stroke([14.5, 33.5, 32.5, 15.5], '#fff'); stroke([22, 14.5, 33.5, 14.5, 33.5, 26], '#fff');
+    ctx.restore();
+  }
   soft();
   ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = `600 ${36 * k0}px ${FONT}`; ctx.fillText('TradeX', P + 78 * k0, hy + 1);
   if (o.showDate !== false) {

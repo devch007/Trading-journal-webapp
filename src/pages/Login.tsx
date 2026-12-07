@@ -7,6 +7,7 @@ import { EASE, Field, Rise, Seg } from '../components/futures/ui';
 import { AuthShowcase } from '../components/AuthShowcase';
 import { play } from '../lib/sound';
 import '../styles/ink.css';
+import { Logo } from '../components/Logo';
 
 /** Google's own mark, in its brand colours */
 const GoogleIcon = () => (
@@ -132,7 +133,7 @@ export function Login() {
 
         <div className="relative w-full max-w-[400px] shrink-0">
           <Rise i={0} className="flex items-center justify-center gap-2.5 mb-7">
-            <span className="w-9 h-9 rounded-[11px] flex items-center justify-center text-[15px]" style={{ background: 'var(--i-cta)', color: 'var(--i-cta-tx)', fontWeight: 700 }}>X</span>
+            <Logo size={36} />
             <span className="text-[20px]" style={{ fontWeight: 600, letterSpacing: '-0.04em', color: 'var(--i-tx)' }}>TradeX</span>
           </Rise>
 

@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { motion } from "motion/react";
 import { TrendingUp, LayoutGrid, Sparkles, Wallet, Target, Search, PanelLeftClose, PanelLeft, LogOut, Settings, CandlestickChart, Volume2, VolumeX, CalendarDays, ShieldCheck, FileText, Globe } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
+import { Logo } from "../components/Logo";
 import { soundEnabled, setSoundEnabled } from "./sound";
 
 interface SidebarProps { isMobileOpen?: boolean; setIsMobileOpen?: (val: boolean) => void }
@@ -52,7 +53,7 @@ export function Sidebar({ isMobileOpen, setIsMobileOpen }: SidebarProps) {
       style={{ borderColor: "var(--i-line)", transitionTimingFunction: "var(--i-ease)" }}>
       <div className={`h-[72px] flex items-center shrink-0 ${slim ? "justify-center" : "justify-between px-4"}`}>
         <Link to="/dashboard" className="flex items-center gap-2.5 group" aria-label="TradeX home">
-          <span className="ink-side-logo w-9 h-9 rounded-[11px] flex items-center justify-center text-[15px] transition-transform duration-300 group-hover:rotate-[-8deg] group-hover:scale-105">X</span>
+          <Logo size={36} className="transition-transform duration-300 group-hover:rotate-[-8deg] group-hover:scale-105" />
           {!slim && <span className="leading-none"><span className="block text-[18px]" style={{ fontWeight: 600, letterSpacing: "-0.04em", color: "var(--i-tx)" }}>TradeX</span><span className="block ink-label mt-1" style={{ fontSize: 8.5 }}>Trading journal</span></span>}
         </Link>
         {!slim && <button onClick={toggleCollapse} title="Collapse sidebar ( [ )" aria-label="Collapse sidebar" className="ink-icon-btn hidden md:inline-flex"><PanelLeftClose className="w-4 h-4" /></button>}

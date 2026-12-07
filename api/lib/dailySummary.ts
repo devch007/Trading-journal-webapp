@@ -257,7 +257,7 @@ export function renderEmail(o: { name: string; email: string; day: string; stats
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${C.bg};"><tr><td align="center" style="padding:28px 12px;">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;">
   <tr><td style="padding:0 6px 18px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-    <td><table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="width:30px;height:30px;border-radius:9px;background:#ffffff;color:#0b0a12;font:700 14px ${FONT};text-align:center;">X</td><td style="padding-left:9px;font:600 17px ${FONT};color:${C.tx};letter-spacing:-.03em;">TradeX</td></tr></table></td>
+    <td><table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="width:30px;height:30px;border-radius:9px;background:#6d54f5;color:#ffffff;font:700 14px ${FONT};text-align:center;">X</td><td style="padding-left:9px;font:600 17px ${FONT};color:${C.tx};letter-spacing:-.03em;">TradeX</td></tr></table></td>
     <td align="right" style="font:400 12px ${FONT};color:${C.tx3};">${esc(date)}</td>
   </tr></table></td></tr>
   <tr><td style="background:${C.card};border:1px solid ${C.line};border-radius:20px;">
