@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef } from "react";
+import { createPortal } from "react-dom";
 import { motion, animate, AnimatePresence } from "motion/react";
 import { play } from "../../lib/sound";
 
@@ -103,7 +104,8 @@ export function Modal({ open, onClose, title, sub, children, footer, width = 520
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [open]);
-  return (
+  // Drawn at the top of the page, so the sidebar can never cover part of it
+  return createPortal(
     <AnimatePresence>
       {open && (
         <div className="ink fixed inset-0 z-[70] flex items-end sm:items-center justify-center sm:p-4" style={{ background: 'transparent' }}>
@@ -119,7 +121,8 @@ export function Modal({ open, onClose, title, sub, children, footer, width = 520
           </motion.div>
         </div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 }
 
