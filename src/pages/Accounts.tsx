@@ -1,10 +1,11 @@
 import React, { useState, useMemo } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { MotionConfig, AnimatePresence, motion } from "motion/react";
 import { Plus, CheckCircle2, XCircle, Pencil, Trash2, RotateCcw, ArrowUpRight } from "lucide-react";
 import { Account } from "../hooks/useAccounts";
 import { useTrades } from "../hooks/useTrades";
 import { AccountModal } from "../components/AccountModal";
+import { FuturesAccountsSection } from "../components/FuturesAccountsSection";
 import { useAccountContext } from "../contexts/AccountContext";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { PageHeader, Modal, Empty, Rise, CountUp, money, tone, grad, EASE } from "../components/futures/ui";
@@ -414,9 +415,7 @@ export function Accounts() {
             </>
           )}
 
-          <p className="text-[12px] ink-t3">
-            Futures accounts are managed in the <Link to="/futures" className="underline underline-offset-2 hover:opacity-80" style={{ color: "var(--i-tx-2)" }}>Futures journal</Link>.
-          </p>
+          <FuturesAccountsSection />
         </main>
       </div>
     </MotionConfig>

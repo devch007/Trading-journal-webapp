@@ -8,6 +8,7 @@ import "../styles/ink.css";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { useFuturesTrades } from "../hooks/useFuturesTrades";
 import { useFuturesAccounts } from "../hooks/useFuturesAccounts";
+import { useFuturesAccountStatus } from "../hooks/useFuturesAccountStatus";
 import { hasLimits, type FuturesAccount } from "../lib/futuresAccounts";
 import { AccountSwitcher, AccountRiskCard, AccountModal } from "../components/futures/AccountUI";
 import { FuturesTradeModal } from "../components/FuturesTradeModal";
@@ -42,7 +43,10 @@ export function Futures() {
   /** Trades that aren't in any of the accounts */
   const unassigned = useMemo(() => allTrades.filter(t => !t.accountId || !accounts.some(a => a.id === t.accountId)), [allTrades, accounts]);
   /** Where new trades and imports go */
-  const target = account || (accounts.length === 1 ? accounts[0] : null);
+  /** Accounts closed as passed or failed leave the switcher, unless one is the account being looked at */
+  const { closed: closedAccounts } = useFuturesAccountStatus();
+  const openAccounts = useMemo(() => accounts.filter(a => !closedAccounts[a.id] || a.id === account?.id), [accounts, closedAccounts, account]);
+  const target = account || (openAccounts.length === 1 ? openAccounts[0] : null);
   const [claiming, setClaiming] = useState(false);
   const claim = async (id: string) => { setClaiming(true); try { await updateTrades(unassigned.map(t => t.id), { accountId: id }); } catch { /* banner stays */ } finally { setClaiming(false); } };
 
@@ -128,7 +132,7 @@ export function Futures() {
             <div className="flex items-center gap-2 shrink-0">
               <button className="ink-icon-btn md:hidden -ml-1.5" onClick={() => document.dispatchEvent(new CustomEvent('toggleMobileSidebar'))} aria-label="Menu"><Menu className="w-4 h-4" /></button>
               <h1 className="ink-title ink-grad hidden xl:block mr-1">Futures</h1>
-              <AccountSwitcher accounts={accounts} selected={account} trades={allTrades} onSelect={selectAccount} onAdd={() => setAcctModal({ open: true, account: null })} onEdit={a => setAcctModal({ open: true, account: a })} />
+              <AccountSwitcher accounts={openAccounts} selected={account} trades={allTrades} onSelect={selectAccount} onAdd={() => setAcctModal({ open: true, account: null })} onEdit={a => setAcctModal({ open: true, account: a })} />
             </div>
             <div className="min-w-0 overflow-x-auto no-scrollbar"><Seg value={view} onChange={v => setView(v)} options={VIEWS} /></div>
             <div className="flex items-center gap-2 shrink-0">
@@ -204,7 +208,7 @@ export function Futures() {
           )}
           <AnimatePresence mode="wait">
             <motion.div key={view} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.22, ease: EASE }}>
-              {view === "journal" && <JournalView trades={trades} journals={dailyJournals} day={selectedDay} setDay={setSelectedDay} onOpen={setDrawerTrade} onNew={openNew} onImport={() => setIsImportOpen(true)} onSave={saveDailyJournal} riskAccounts={(account ? [account] : accounts).filter(hasLimits)} riskTrades={allTrades} onEditAccount={a => setAcctModal({ open: true, account: a })} />}
+              {view === "journal" && <JournalView trades={trades} journals={dailyJournals} day={selectedDay} setDay={setSelectedDay} onOpen={setDrawerTrade} onNew={openNew} onImport={() => setIsImportOpen(true)} onSave={saveDailyJournal} riskAccounts={(account ? [account] : openAccounts).filter(hasLimits)} riskTrades={allTrades} onEditAccount={a => setAcctModal({ open: true, account: a })} />}
               {view === "trades" && <TradesView trades={ranged} loading={loading} range={range} setRange={setRange} onOpen={setDrawerTrade} onDelete={deleteTrades} accounts={accounts} onMove={async (ids, id) => { await updateTrades(ids, { accountId: id }); }} feePlan={feePlan} onFeePlan={setFeePlan} onNew={openNew} onImport={() => setIsImportOpen(true)} />}
               {view === "insights" && (trades.length === 0
                 ? <div className="ink-card"><Empty title="Insights start with your first trades" body="Log or import trades and this page fills in from them." onNew={openNew} onImport={() => setIsImportOpen(true)} /></div>
