@@ -334,6 +334,13 @@ function JournalView({ trades, journals, day, setDay, onOpen, onNew, onImport, o
   const dayMistakes = dayTrades.reduce((n, t) => n + (t.mistakes?.length || 0), 0);
   const grade = hasTrades ? gradeTradingDay({ pnl: intel.netPnl, trades: dayTrades.length, mistakes: dayMistakes, planFollowed: form.planFollowed ?? null }) : null;
   const dayFees = dayTrades.reduce((s, t) => s + (Number(t.fees) || 0), 0);
+  const dayStats: { label: string; value: string; cls?: string }[] = [
+    { label: 'Day grade', value: grade || '—' },
+    { label: 'Win rate', value: `${Math.round(intel.winRate)}%` },
+    { label: 'Best trade', value: money(intel.largestWin, 0), cls: intel.largestWin > 0 ? 'ink-up' : '' },
+    { label: 'Worst trade', value: intel.largestLoss ? money(-Math.abs(intel.largestLoss), 0) : '$0', cls: intel.largestLoss ? 'ink-down' : '' },
+    { label: 'Fees', value: `$${dayFees.toFixed(2)}` },
+  ];
   const dayMax = Math.max(1, ...dayTrades.map(t => Math.abs(t.pnl)));
 
   return (
@@ -376,7 +383,7 @@ function JournalView({ trades, journals, day, setDay, onOpen, onNew, onImport, o
 
       {/* Day result */}
       <Rise i={1} className={`ink-card ink-hero overflow-hidden ${hasTrades ? (intel.netPnl >= 0 ? 'ink-hero-up' : 'ink-hero-down') : ''}`}>
-        <div className="grid grid-cols-1 md:grid-cols-[1fr_minmax(0,420px)]">
+        <div className="grid grid-cols-1 md:grid-cols-[1fr_minmax(0,420px)] xl:grid-cols-[minmax(300px,0.8fr)_minmax(0,1fr)_260px]">
           <div className="p-6 sm:p-7">
             <div className="flex items-center gap-2">
               <span className="ink-label">Day result</span>
@@ -392,17 +399,24 @@ function JournalView({ trades, journals, day, setDay, onOpen, onNew, onImport, o
                 : isToday ? 'No trades yet today. Write your plan, then log trades as you take them.' : 'No trades on this day.'}
             </p>
             {hasTrades && (
-              <div className="flex flex-wrap gap-2 mt-5">
-                <Stat label="Day grade" value={grade || '—'} />
-                <Stat label="Win rate" value={`${Math.round(intel.winRate)}%`} />
-                <Stat label="Best trade" value={money(intel.largestWin, 0)} cls={intel.largestWin > 0 ? 'ink-up' : ''} />
-                <Stat label="Worst trade" value={intel.largestLoss ? money(-Math.abs(intel.largestLoss), 0) : '$0'} cls={intel.largestLoss ? 'ink-down' : ''} />
-                <Stat label="Fees" value={`$${dayFees.toFixed(2)}`} />
+              <div className="flex flex-wrap gap-2 mt-5 xl:hidden">
+                {dayStats.map(x => <Stat key={x.label} label={x.label} value={x.value} cls={x.cls} />)}
               </div>
             )}
           </div>
-          <div className="relative" style={{ height: DAY_CHART_H }}>
+          <div className="relative self-end" style={{ height: DAY_CHART_H }}>
             {spark.length > 1 && <div className="absolute inset-0"><EquityChart data={spark.map(p => ({ label: p.t, eq: p.eq }))} height={DAY_CHART_H} compact valueLabel="Running P&L" onHover={p => setHoverEq(p ? p.eq : null)} /></div>}
+          </div>
+          {/* On wide screens the day's numbers sit in their own column, one per line */}
+          <div className="hidden xl:flex flex-col justify-center border-l px-6 py-5" style={{ borderColor: 'var(--i-line)', background: 'color-mix(in srgb, var(--i-raised) 55%, transparent)' }}>
+            {hasTrades
+              ? dayStats.map(x => (
+                <div key={x.label} className="flex items-baseline justify-between gap-4 py-[9px] border-t first:border-t-0" style={{ borderColor: 'var(--i-line)' }}>
+                  <span className="ink-label">{x.label}</span>
+                  <span className={`text-[18px] ink-num ${x.cls || ''}`}>{x.value}</span>
+                </div>
+              ))
+              : <p className="text-[12.5px] ink-t4 text-center">The day's numbers appear here</p>}
           </div>
         </div>
         {coach.length > 0 && (
