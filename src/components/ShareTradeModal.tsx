@@ -182,7 +182,7 @@ export function ShareTradeModal({ trade, onClose }: { trade: ShareTrade | null; 
       const b = await blob();
       const f = b ? new File([b], fileName, { type: "image/png" }) : null;
       if (!f || !(navigator as any).canShare?.({ files: [f] })) return download();
-      await (navigator as any).share({ files: [f], title: `${trade?.symbol} trade` });
+      await (navigator as any).share({ files: [f], title: trade?.what ? `${trade.name}: ${trade.symbol}` : `${trade?.symbol} trade` });
     } catch (e: any) { if (e?.name !== "AbortError") say("Sharing did not go through. Use Download instead.", false); }
   };
   const suggest = () => { setCaption(lines[(lines.indexOf(caption) + 1) % lines.length] || ""); play("tap"); };
@@ -197,7 +197,7 @@ export function ShareTradeModal({ trade, onClose }: { trade: ShareTrade | null; 
   const tile = (on: boolean): React.CSSProperties => ({ width: 58, height: 58, borderRadius: 14, overflow: "hidden", flexShrink: 0, position: "relative", outline: on ? "2px solid var(--i-up)" : "1px solid var(--i-line)", outlineOffset: on ? 2 : 0, boxShadow: on ? "0 0 18px color-mix(in srgb, var(--i-up) 35%, transparent)" : undefined, opacity: on ? 1 : 0.78, transition: "opacity .2s, outline-color .2s" });
 
   return (
-    <Modal open={open} onClose={onClose} title="Share this trade" sub="A picture you can post or send. Nothing leaves your device until you share it." width={900}
+    <Modal open={open} onClose={onClose} title={`Share this ${trade?.what || "trade"}`} sub="A picture you can post or send. Nothing leaves your device until you share it." width={900}
       footer={<>
         <button className="ink-btn-ghost" onClick={copy}><Copy className="w-3.5 h-3.5" /> Copy</button>
         <button className={canShare ? "ink-btn-ghost" : "ink-btn"} onClick={download}><Download className="w-3.5 h-3.5" /> Download</button>
@@ -270,7 +270,7 @@ export function ShareTradeModal({ trade, onClose }: { trade: ShareTrade | null; 
           </div>
           <div className="space-y-3 pt-1">
             <Row title="Hide the dollar amount" hint="Shows R or ticks instead."><Toggle on={prefs.hideMoney} onChange={v => set({ hideMoney: v })} label="Hide the dollar amount" /></Row>
-            <Row title="Entry and exit"><Toggle on={prefs.showPrices} onChange={v => set({ showPrices: v })} label="Show entry and exit" /></Row>
+            <Row title={trade?.facts ? "Best and worst" : "Entry and exit"}><Toggle on={prefs.showPrices} onChange={v => set({ showPrices: v })} label="Show entry and exit" /></Row>
             <Row title="Date"><Toggle on={prefs.showDate} onChange={v => set({ showDate: v })} label="Show the date" /></Row>
           </div>
         </div>

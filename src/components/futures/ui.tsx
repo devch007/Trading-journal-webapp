@@ -169,7 +169,7 @@ export function Empty({ title, children, action }: { title: string; children?: R
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MO = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], WDL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /** The strip on top of one day's trades: a date tile, how many were won, each trade as a small bar and the day's result */
-export function DayHeader({ day, pnls, maxAbs, lead }: { day: string; pnls: number[]; maxAbs: number; lead?: React.ReactNode }) {
+export function DayHeader({ day, pnls, maxAbs, lead, action }: { day: string; pnls: number[]; maxAbs: number; lead?: React.ReactNode; action?: React.ReactNode }) {
   const d = new Date(`${day}T12:00:00`);
   const net = pnls.reduce((a, b) => a + b, 0);
   const w = pnls.filter(v => v > 0).length, l = pnls.filter(v => v < 0).length;
@@ -193,6 +193,7 @@ export function DayHeader({ day, pnls, maxAbs, lead }: { day: string; pnls: numb
       <div className="hidden sm:flex items-center gap-[3px] shrink-0" aria-hidden>
         {[...pnls].reverse().slice(0, 24).map((v, i) => <span key={i} className="w-[5px] rounded-full" style={{ height: 6 + (Math.abs(v) / (maxAbs || 1)) * 16, background: grad(v >= 0 ? "var(--i-up)" : "var(--i-down)", "top") }} />)}
       </div>
+      {action}
       <span className="text-[15px] ink-num shrink-0 px-3 py-1.5 rounded-full border text-right" style={{ color: c, borderColor: `color-mix(in srgb, ${c} 26%, transparent)`, background: `color-mix(in srgb, ${c} 10%, transparent)` }}>{money(net)}</span>
     </div>
   );

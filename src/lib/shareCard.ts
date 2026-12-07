@@ -18,6 +18,18 @@ export interface ShareTrade {
   r?: number | null;
   held?: string;
   setup?: string;
+  /** What is being shared, for the window's wording: a trade unless said otherwise */
+  what?: 'day' | 'week';
+  /** Replaces the Long/Short chip, for a recap ("3W · 1L"). `up` picks green, red or, when null, white */
+  chip?: { text: string; up: boolean | null };
+  /** Replaces the line under the big number, and what it becomes when dollars are hidden */
+  second?: [string, string] | null;
+  secondHidden?: [string, string] | null;
+  /** The big number when dollars are hidden */
+  bigHidden?: string;
+  /** Replaces the entry / exit row, and what it becomes when dollars are hidden */
+  facts?: [string, string][];
+  factsHidden?: [string, string][];
 }
 
 export type Shape = 'portrait' | 'square' | 'wide';
@@ -258,10 +270,11 @@ export function drawCard(canvas: HTMLCanvasElement, t: ShareTrade, o: CardOption
 
   // the numbers
   const sideUp = t.side === 'Long' || t.side === 'Buy';
-  const big = !o.hideMoney ? money(t.pnl) : t.r != null ? `${signed(t.r)}R` : t.ticks != null ? `${signed(t.ticks)} ticks` : win ? 'WIN' : loss ? 'LOSS' : 'FLAT';
-  const second: [string, string] | null = t.r != null && !o.hideMoney ? ['R MULTIPLE', `${signed(t.r)}R`]
+  const big = !o.hideMoney ? money(t.pnl) : t.bigHidden ? t.bigHidden : t.r != null ? `${signed(t.r)}R` : t.ticks != null ? `${signed(t.ticks)} ticks` : win ? 'WIN' : loss ? 'LOSS' : 'FLAT';
+  const ownSecond: [string, string] | null = t.r != null && !o.hideMoney ? ['R MULTIPLE', `${signed(t.r)}R`]
     : t.ticks != null && (!o.hideMoney || t.r != null) ? ['TICKS', signed(t.ticks)] : null;
-  const prices = (o.showPrices !== false ? [t.entry ? ['Entry', t.entry] : null, t.exit ? ['Exit', t.exit] : null, t.held ? ['Held', t.held] : null] : []).filter(Boolean) as [string, string][];
+  const second = t.second !== undefined ? (o.hideMoney ? t.secondHidden ?? null : t.second) : ownSecond;
+  const prices = (o.showPrices === false ? [] : t.facts ? (o.hideMoney ? t.factsHidden ?? [] : t.facts) : [t.entry ? ['Entry', t.entry] : null, t.exit ? ['Exit', t.exit] : null, t.held ? ['Held', t.held] : null]).filter(Boolean) as [string, string][];
   const caption = (o.caption || '').trim();
   const colW = o.shape === 'wide' ? W * 0.44 : o.shape === 'square' ? W * 0.54 : W - P * 2;
 
@@ -276,7 +289,7 @@ export function drawCard(canvas: HTMLCanvasElement, t: ShareTrade, o: CardOption
     while (ctx.measureText(t.symbol).width > colW * 0.6 && ss > 30) { ss -= 3; ctx.font = `700 ${ss}px ${FONT}`; }
     if (paint) {
       ctx.fillStyle = '#fff'; ctx.fillText(t.symbol, P, y0 + y + 42 * k);
-      const sx = P + ctx.measureText(t.symbol).width + 24 * k, sc = sideUp ? UP : DOWN, st = t.side.toUpperCase();
+      const sx = P + ctx.measureText(t.symbol).width + 24 * k, sc = t.chip ? (t.chip.up == null ? '#ffffff' : t.chip.up ? UP : DOWN) : sideUp ? UP : DOWN, st = t.chip ? t.chip.text : t.side.toUpperCase();
       ctx.font = `600 ${26 * k}px ${FONT}`;
       const sw = ctx.measureText(st).width + 30 * k;
       hard(); round(ctx, sx, y0 + y + 20 * k, sw, 44 * k, 11 * k); ctx.fillStyle = 'rgba(6,6,11,.45)'; ctx.fill(); ctx.strokeStyle = sc; ctx.lineWidth = 2.5 * k; ctx.stroke(); soft();
@@ -333,6 +346,41 @@ export function drawCard(canvas: HTMLCanvasElement, t: ShareTrade, o: CardOption
   const used = k === k0 ? need : layout(k, 0, false);
   layout(k, top + Math.max(0, (bottom - top - used) * (o.shape === 'wide' ? 0.42 : 0.1)), true);
   hard();
+}
+
+export interface RecapRow { symbol: string; pnl: number; r?: number | null }
+
+/**
+ * A whole day or week as one card: the total, wins and losses, win rate, and the best and worst trade.
+ * Total R is shown only when every trade has an R, so it never stands for part of the period.
+ */
+export function recapOf(o: { id: string; what: 'day' | 'week'; title: string; date: Date; rows: RecapRow[] }): ShareTrade {
+  const n = o.rows.length, net = o.rows.reduce((a, r) => a + r.pnl, 0);
+  const wins = o.rows.filter(r => r.pnl > 0).length, losses = o.rows.filter(r => r.pnl < 0).length;
+  const rate = n ? Math.round((wins / n) * 100) : 0;
+  const allR = n > 0 && o.rows.every(r => r.r != null);
+  const totalR = allR ? `${signed(o.rows.reduce((a, r) => a + (r.r as number), 0))}R` : null;
+  const best = o.rows.reduce<RecapRow | null>((a, r) => (r.pnl > 0 && (!a || r.pnl > a.pnl) ? r : a), null);
+  const worst = o.rows.reduce<RecapRow | null>((a, r) => (r.pnl < 0 && (!a || r.pnl < a.pnl) ? r : a), null);
+  const winRate: [string, string] = ['WIN RATE', `${rate}%`];
+  const facts = (hidden: boolean) => [
+    best ? ['Best', hidden ? best.symbol : `${best.symbol} ${money(best.pnl)}`] : null,
+    worst ? ['Worst', hidden ? worst.symbol : `${worst.symbol} ${money(worst.pnl)}`] : null,
+  ].filter(Boolean) as [string, string][];
+  return {
+    id: o.id, what: o.what, name: o.what === 'day' ? 'Daily recap' : 'Weekly recap', symbol: o.title, side: 'Long', date: o.date, pnl: net,
+    size: `${n} trade${n === 1 ? '' : 's'}`,
+    chip: { text: `${wins}W · ${losses}L`, up: net > 0 ? true : net < 0 ? false : null },
+    second: totalR ? ['TOTAL R', totalR] : winRate, secondHidden: totalR ? winRate : null,
+    bigHidden: totalR || `${rate}% won`,
+    facts: facts(false), factsHidden: facts(true),
+  };
+}
+
+/** A day's recap from its `yyyy-MM-dd` key */
+export function dayRecap(day: string, rows: RecapRow[]): ShareTrade {
+  const date = new Date(`${day}T12:00:00`);
+  return recapOf({ id: `day-${day}`, what: 'day', title: date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }), date, rows });
 }
 
 export const cardBlob = (canvas: HTMLCanvasElement) => new Promise<Blob | null>(done => canvas.toBlob(done, 'image/png'));

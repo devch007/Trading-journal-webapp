@@ -15,7 +15,7 @@ import { play } from "../lib/sound";
 import { tradesToCsv, parseTradesCsv, parseCsvDate, splitDuplicates, tradeKey, rowKey, type CsvTradeRow, type CsvIssue } from "../lib/cfdCsv";
 import { EASE, money, tone, grad, Rise, CountUp, Seg, Field, Modal, PageHeader, DayHeader, SymbolBadge, EmptyArt } from "../components/futures/ui";
 import { ShareTradeModal } from "../components/ShareTradeModal";
-import type { ShareTrade } from "../lib/shareCard";
+import { dayRecap, type ShareTrade } from "../lib/shareCard";
 
 type Range = "7D" | "30D" | "90D" | "ALL";
 type Side = "ALL" | "BUY" | "SELL";
@@ -712,7 +712,7 @@ export function Trades() {
                 const ids = rows.map(r => r.t.id);
                 return (
                   <Rise key={k} i={Math.min(gi, 6) * 0.6 + 4} className="ink-card overflow-hidden">
-                    <DayHeader day={k} pnls={rows.map(r => r.pnl)} maxAbs={maxAbs} lead={<Tick on={ids.every(i => picked.has(i))} onClick={() => pick(ids)} label="Select day" />} />
+                    <DayHeader day={k} pnls={rows.map(r => r.pnl)} maxAbs={maxAbs} action={<button type="button" className="ink-icon-btn ink-share-ic shrink-0" onClick={() => setSharing(dayRecap(k, rows.map(r => ({ symbol: r.t.symbol || '—', pnl: r.pnl }))))} title="Make a picture of this day to share" aria-label="Share this day"><Share2 className="w-3.5 h-3.5" /></button>} lead={<Tick on={ids.every(i => picked.has(i))} onClick={() => pick(ids)} label="Select day" />} />
                     {gi === 0 && <div className={`hidden md:grid ${COLS} gap-3 px-6 pt-3 pb-2 ink-label`}>
                       <span /><span>Time</span><span>Symbol</span><span>Entry → Exit</span><span>Session</span><span>Strategy & tags</span><span className="text-right">Net P&L</span><span />
                     </div>}

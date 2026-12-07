@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MotionConfig } from 'motion/react';
-import { ChevronLeft, ChevronRight, Printer, Sparkles } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Printer, Share2, Sparkles } from 'lucide-react';
+import { ShareTradeModal } from '../components/ShareTradeModal';
+import { recapOf, type ShareTrade } from '../lib/shareCard';
 import { format } from 'date-fns';
 import '../styles/ink.css';
 import '../styles/report-print.css';
@@ -102,6 +104,8 @@ export function Report() {
   const earlier = useMemo(() => lastTradedWeek(scoped, start), [scoped, start]);
 
   const label = weekLabel(start);
+  const [sharing, setSharing] = useState<ShareTrade | null>(null);
+  const shareWeek = () => setSharing(recapOf({ id: `week-${start.toISOString().slice(0, 10)}`, what: 'week', title: label, date: start, rows: rows.map(t => ({ symbol: t.symbol, pnl: t.pnl, r: t.r })) }));
   const current = isSameWeek(start, new Date());
 
   // One note per week, saved to the account (the browser copy shows it at once and covers being offline)
@@ -139,7 +143,9 @@ export function Report() {
     <MotionConfig reducedMotion="user">
       <div className="ink rp-root flex flex-col min-h-full -mb-16 pb-16">
         <div className="rp-noprint contents">
+          <ShareTradeModal trade={sharing} onClose={() => setSharing(null)} />
           <PageHeader title="Weekly report">
+            {rows.length > 0 && <button className="ink-share" onClick={shareWeek} aria-label="Make a picture of this week to share"><Share2 className="w-3.5 h-3.5" /><span className="hidden sm:inline">Share week</span></button>}
             <button className="ink-btn" onClick={() => window.print()} aria-label="Print or save PDF"><Printer className="w-3.5 h-3.5" /><span className="sm:hidden">Print</span><span className="hidden sm:inline">Print or save PDF</span></button>
             <div className="hidden md:block"><ThemeToggle /></div>
           </PageHeader>

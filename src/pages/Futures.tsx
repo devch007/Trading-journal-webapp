@@ -1,6 +1,8 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence, MotionConfig } from "motion/react";
-import { Plus, ChevronLeft, ChevronRight, Menu, UploadCloud, Check, Database, Sparkles, Trash2, Search, Download } from "lucide-react";
+import { Plus, ChevronLeft, ChevronRight, Menu, UploadCloud, Check, Database, Sparkles, Trash2, Search, Download, Share2 } from "lucide-react";
+import { ShareTradeModal } from "../components/ShareTradeModal";
+import { dayRecap, type ShareTrade } from "../lib/shareCard";
 import { format, eachDayOfInterval, isSameDay, addDays, subDays, startOfWeek, endOfWeek } from "date-fns";
 import "../styles/ink.css";
 import { ThemeToggle } from "../components/ThemeToggle";
@@ -516,6 +518,7 @@ function TradesView({ trades, loading, range, setRange, onOpen, onDelete, accoun
   const [symbol, setSymbol] = useState("ALL");
   const [side, setSide] = useState<"ALL" | "LONG" | "SHORT">("ALL");
   const [shownDays, setShownDays] = useState(10);
+  const [sharing, setSharing] = useState<ShareTrade | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -566,6 +569,7 @@ function TradesView({ trades, loading, range, setRange, onOpen, onDelete, accoun
 
   return (
     <div className="space-y-5">
+      <ShareTradeModal trade={sharing} onClose={() => setSharing(null)} />
       <Rise className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <h2 className="text-[30px] sm:text-[40px] leading-none"><span className="ink-grad">Every trade,</span><br /><span className="ink-t3">day by day.</span></h2>
         <div className="flex items-center gap-2 flex-wrap">
@@ -619,7 +623,7 @@ function TradesView({ trades, loading, range, setRange, onOpen, onDelete, accoun
             const c = dayNet >= 0 ? 'var(--i-up)' : 'var(--i-down)';
             return (
               <Rise key={k} i={Math.min(gi, 6) * 0.6 + 4} className="ink-card overflow-hidden">
-                <DayHeader day={k} pnls={rows.map(t => t.pnl)} maxAbs={maxAbs} lead={<Tick on={rows.every(t => picked.has(t.id))} onClick={() => pick(rows.map(t => t.id))} label="Select day" />} />
+                <DayHeader day={k} pnls={rows.map(t => t.pnl)} maxAbs={maxAbs} action={<button type="button" className="ink-icon-btn ink-share-ic shrink-0" onClick={() => setSharing(dayRecap(k, rows.map(t => ({ symbol: t.symbol, pnl: t.pnl, r: t.rMultiple }))))} title="Make a picture of this day to share" aria-label="Share this day"><Share2 className="w-3.5 h-3.5" /></button>} lead={<Tick on={rows.every(t => picked.has(t.id))} onClick={() => pick(rows.map(t => t.id))} label="Select day" />} />
                 {gi === 0 && <div className={`hidden md:grid ${COLS} gap-3 px-6 pt-3 pb-2 ink-label`}>
                   <span /><span>Time</span><span>Contract</span><span>Entry → Exit</span><span className="text-right">Ticks</span><span className="text-right">R</span><span>Setup & tags</span><span className="text-right">Net P&L</span>
                 </div>}
