@@ -10,6 +10,7 @@ import { useTrades } from "../hooks/useTrades";
 import { useFuturesTrades } from "../hooks/useFuturesTrades";
 import { useFuturesAccounts } from "../hooks/useFuturesAccounts";
 import { useAuth } from "../contexts/AuthContext";
+import { useFuturesAccountStatus } from "../hooks/useFuturesAccountStatus";
 import { useAccountContext } from "../contexts/AccountContext";
 import { useRuleViolations } from "../hooks/useRuleViolations";
 import { getTradeDate } from "../lib/timeUtils";
@@ -40,10 +41,16 @@ interface Row { id: string; at: Date; pnl: number; symbol: string; long: boolean
 export function Overview() {
   const navigate = useNavigate();
   const { user, userProfile } = useAuth() as any;
-  const { trades: cfd, addTrade, loading: cfdLoading } = useTrades();
-  const { trades: fut, dailyJournals, loading: futLoading } = useFuturesTrades();
-  const { accounts: cfdAccounts, selectedAccount } = useAccountContext();
-  const { accounts: futAccounts } = useFuturesAccounts();
+  const { trades: cfdEvery, addTrade, loading: cfdLoading } = useTrades();
+  const { trades: futEvery, dailyJournals, loading: futLoading } = useFuturesTrades();
+  const { accounts: cfdAccountsEvery, selectedAccount } = useAccountContext();
+  const { accounts: futAccountsEvery } = useFuturesAccounts();
+  const { closed: futClosed } = useFuturesAccountStatus();
+  // Only accounts still in play count here: passed, failed and deleted accounts are left out, with their trades
+  const cfdAccounts = useMemo(() => cfdAccountsEvery.filter(a => a.status === 'ACTIVE'), [cfdAccountsEvery]);
+  const futAccounts = useMemo(() => futAccountsEvery.filter(a => !futClosed[a.id]), [futAccountsEvery, futClosed]);
+  const cfd = useMemo(() => { const ok = new Set(cfdAccounts.map(a => a.id)); return cfdAccountsEvery.length ? cfdEvery.filter(t => ok.has(t.accountId)) : cfdEvery; }, [cfdEvery, cfdAccounts, cfdAccountsEvery]);
+  const fut = useMemo(() => { const ok = new Set(futAccounts.map(a => a.id)); return futAccountsEvery.length ? futEvery.filter(t => !t.accountId || ok.has(t.accountId)) : futEvery; }, [futEvery, futAccounts, futAccountsEvery]);
   const violations = useRuleViolations(selectedAccount, cfd);
 
   const [source, setSourceState] = useState<Source>(() => { const v = localStorage.getItem("tradex_overview_mode"); return v === "cfd" || v === "futures" ? v : "all"; });
