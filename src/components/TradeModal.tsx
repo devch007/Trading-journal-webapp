@@ -120,31 +120,8 @@ export function TradeModal({ isOpen, onClose, onSubmit, trade }: TradeModalProps
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     
-    let formattedDate = "Today, 12:00:00";
-    if (selectedDate) {
-      const pad = (n: number) => n.toString().padStart(2, '0');
-      const timeStr = `${pad(selectedDate.getHours())}:${pad(selectedDate.getMinutes())}:${pad(selectedDate.getSeconds())}`;
-      
-      const today = new Date();
-      const isToday = selectedDate.getDate() === today.getDate() && 
-                      selectedDate.getMonth() === today.getMonth() && 
-                      selectedDate.getFullYear() === today.getFullYear();
-                      
-      const yesterday = new Date(today);
-      yesterday.setDate(yesterday.getDate() - 1);
-      const isYesterday = selectedDate.getDate() === yesterday.getDate() && 
-                          selectedDate.getMonth() === yesterday.getMonth() && 
-                          selectedDate.getFullYear() === yesterday.getFullYear();
-
-      if (isToday) {
-        formattedDate = `Today, ${timeStr}`;
-      } else if (isYesterday) {
-        formattedDate = `Yesterday, ${timeStr}`;
-      } else {
-        const month = selectedDate.toLocaleString('default', { month: 'short' });
-        formattedDate = `${month} ${selectedDate.getDate()}, ${selectedDate.getFullYear()}`;
-      }
-    }
+    // A full timestamp: words like "Today" would point at a different day tomorrow
+    const formattedDate = (selectedDate || new Date()).toISOString();
 
     const finalPnl = pnl ? parseFloat(pnl) : 0;
     const isPositive = finalPnl >= 0;

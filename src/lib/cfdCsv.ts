@@ -313,7 +313,7 @@ const SESSIONS = ['Asian', 'London', 'NY', 'Else'] as const;
 const CONFIDENCE = ['High', 'Medium', 'Low'] as const;
 const SENTIMENT = ['positive', 'negative', 'neutral'] as const;
 
-export function parseTradesCsv(text: string): ParsedTradesCsv {
+export function parseTradesCsv(text: string, now: Date = new Date()): ParsedTradesCsv {
   const src = (text || '').replace(/^﻿/, '');
   const delim = detectDelimiter(src);
   const records = readRecords(src, delim);
@@ -351,9 +351,25 @@ export function parseTradesCsv(text: string): ParsedTradesCsv {
     if (+m[1] > 12) dmy++; else if (+m[3] > 12) mdy++; else { unclear++; if (m[2] === '.') dotted++; }
   }
   const mixed = dmy > 0 && mdy > 0;
-  const order: DayOrder = dmy > 0 ? 'DMY' : mdy > 0 ? 'MDY' : dotted > 0 && dotted === unclear ? 'DMY' : 'MDY';
+  // Nothing in the file settles it: a fresh export holds recent trades and none from the future, so take the
+  // reading with fewer future dates, then the one whose newest trade is nearer today
+  const guess = (): DayOrder => {
+    const read = (o: DayOrder) => {
+      const soon = now.getTime() + 36 * 60 * 60 * 1000;
+      let future = 0, newest = -Infinity;
+      for (const r of body) for (const i of [col.date, col.close]) {
+        const t = parseCsvDate(get(r, i).match(NUMERIC_DATE)?.[0], o)?.date.getTime();
+        if (t == null) continue;
+        if (t > soon) future++; else newest = Math.max(newest, t);
+      }
+      return { future, newest };
+    };
+    const d = read('DMY'), m = read('MDY');
+    return d.future !== m.future ? (d.future < m.future ? 'DMY' : 'MDY') : d.newest > m.newest ? 'DMY' : 'MDY';
+  };
+  const order: DayOrder = dmy > 0 ? 'DMY' : mdy > 0 ? 'MDY' : dotted > 0 && dotted === unclear ? 'DMY' : unclear > 0 ? guess() : 'MDY';
   if (!mixed && dmy === 0 && mdy === 0 && unclear > 0) warnings.push(order === 'DMY'
-    ? 'The dates could be day first or month first. They were read as day.month.year. Check them before saving.'
+    ? `The dates could be day first or month first. They were read as day${dotted === unclear ? '.month.' : '/month/'}year. Check them before saving.`
     : 'The dates could be day first or month first. They were read as month/day/year. Check them before saving.');
 
   const rows: CsvTradeRow[] = [];

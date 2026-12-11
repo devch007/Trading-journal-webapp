@@ -220,9 +220,17 @@ describe('parseTradesCsv errors', () => {
     expect(dmy.warnings).toEqual([]);
     expect(dmy.rows.map(r => local(r.date).slice(1, 3))).toEqual([[12, 4], [12, 25]]);
 
-    const unclear = parseTradesCsv('symbol,side,date,pnl\nEURUSD,buy,04/12/2026,5\n');
+    // Read in June: 4 December would be in the future, so it is 12 April
+    const unclear = parseTradesCsv('symbol,side,date,pnl\nEURUSD,buy,04/12/2026,5\n', new Date(2026, 5, 1));
     expect(local(unclear.rows[0].date).slice(1, 3)).toEqual([4, 12]);
     expect(unclear.warnings[0]).toMatch(/month\/day\/year/);
+
+    // Read on 11 December: yesterday's trade, not one from October
+    const recent = parseTradesCsv('symbol,side,date,pnl\nEURUSD,buy,10/12/2026,5\n', new Date(2026, 11, 11, 11));
+    expect(local(recent.rows[0].date).slice(1, 3)).toEqual([12, 10]);
+    expect(recent.warnings[0]).toMatch(/day\/month\/year/);
+    const recentUs = parseTradesCsv('symbol,side,date,pnl\nEURUSD,buy,12/10/2026,5\n', new Date(2026, 11, 11, 11));
+    expect(local(recentUs.rows[0].date).slice(1, 3)).toEqual([12, 10]);
 
     const dotted = parseTradesCsv('symbol,side,date,pnl\nEURUSD,buy,04.12.2026,5\n');
     expect(local(dotted.rows[0].date).slice(1, 3)).toEqual([12, 4]);

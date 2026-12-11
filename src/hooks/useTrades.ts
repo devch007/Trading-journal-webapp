@@ -56,6 +56,16 @@ async function tolerant<R extends { error: any }>(run: () => PromiseLike<R>): Pr
   }
 }
 
+/** Older trades were saved as "Today, 14:30:00": read that against the day they were logged, not the day they are viewed */
+export function fixedDate(date: unknown, createdAt: unknown): any {
+  const m = typeof date === 'string' ? date.match(/^(Today|Yesterday), (\d{1,2}):(\d{2})(?::(\d{2}))?/) : null;
+  const base = m && createdAt ? new Date(String(createdAt)) : null;
+  if (!m || !base || isNaN(base.getTime())) return date;
+  if (m[1] === 'Yesterday') base.setDate(base.getDate() - 1);
+  base.setHours(+m[2], +m[3], +(m[4] || 0), 0);
+  return base.toISOString();
+}
+
 export function useTrades() {
   const { user } = useAuth();
 
@@ -100,6 +110,7 @@ export function useTrades() {
       setLoadError(error.message || 'Unknown error');
     } else if (data) {
       setLoadError(null);
+      (data as any[]).forEach(t => { t.date = fixedDate(t.date, t.createdAt); });
       setTrades(data as unknown as Trade[]);
       try {
         localStorage.setItem(`${TRADES_CACHE_KEY}${user.id}`, JSON.stringify(data));
