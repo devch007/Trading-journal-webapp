@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { fetchAllRows } from '../lib/fetchAll';
 import { useAuth } from '../contexts/AuthContext';
@@ -52,10 +52,16 @@ export function useTrades() {
   });
 
   const [loading, setLoading] = useState(() => trades.length === 0);
+  /** Why the last load failed, or null. Without this a failed load looks like "my trades are missing". */
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Loads can overlap (one starts after every save). Only the newest one may fill the list,
+  // or an older answer arriving late would put back a list without the latest trades.
+  const latestLoad = useRef(0);
 
   const fetchTrades = useCallback(async (isInitial = false) => {
     if (!user) return;
-    
+    const mine = ++latestLoad.current;
+
     if (isInitial && trades.length === 0) {
       setLoading(true);
     }
@@ -69,9 +75,12 @@ export function useTrades() {
       .order('id', { ascending: true })
       .range(from, to));
 
+    if (mine !== latestLoad.current) return;
     if (error) {
       console.error('Error fetching trades:', error);
+      setLoadError(error.message || 'Unknown error');
     } else if (data) {
+      setLoadError(null);
       setTrades(data as unknown as Trade[]);
       try {
         localStorage.setItem(`${TRADES_CACHE_KEY}${user.id}`, JSON.stringify(data));
@@ -207,5 +216,5 @@ export function useTrades() {
     }
   }, [user, fetchTrades]);
 
-  return { trades, loading, addTrade, deleteTrades, updateTrades, fetchTradeProof };
+  return { trades, loading, loadError, addTrade, deleteTrades, updateTrades, fetchTradeProof };
 }

@@ -63,7 +63,7 @@ type CsvReview = { file: string; skipped: number; errors: CsvIssue[]; warnings: 
 type ImportNote = { bad: boolean; title: string; lines: string[] };
 
 export function Trades() {
-  const { trades: allTrades, loading, addTrade, deleteTrades, updateTrades } = useTrades();
+  const { trades: allTrades, loading, loadError, addTrade, deleteTrades, updateTrades } = useTrades();
   const { selectedAccountId, selectedAccount, accounts, setSelectedAccountId } = useAccountContext();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -614,6 +614,14 @@ export function Trades() {
                     <button className="ink-btn-ghost ink-btn-sm" onClick={() => setExtractionError(null)}>Dismiss</button>
                     <button className="ink-btn ink-btn-sm" onClick={() => setIsAiConfigOpen(true)}><KeyRound className="w-3 h-3" /> Set up keys</button>
                   </div>
+                </div>
+              </motion.div>
+            )}
+            {loadError && (
+              <motion.div key="load" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.28, ease: EASE }} className="overflow-hidden">
+                <div className="ink-card px-5 py-4" role="alert" style={{ borderColor: 'color-mix(in srgb, var(--i-down) 30%, transparent)' }}>
+                  <div className="text-[13px] ink-down">Your trades could not be loaded, so this list may be out of date</div>
+                  <div className="text-[12.5px] ink-t2 mt-0.5 break-words">Saved trades are safe. Refresh the page to try again. Reason: {loadError}</div>
                 </div>
               </motion.div>
             )}
