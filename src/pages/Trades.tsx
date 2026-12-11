@@ -106,6 +106,8 @@ export function Trades() {
   const [extractedData, setExtractedData] = useState<{ trades: any[] } | null>(null);
   const [csvReview, setCsvReview] = useState<CsvReview | null>(null);
   const [importNote, setImportNote] = useState<ImportNote | null>(null);
+  // Days of the trades just imported, so the list opens far enough to show them
+  const [revealDays, setRevealDays] = useState<string[]>([]);
   const [isAiConfigOpen, setIsAiConfigOpen] = useState(false);
   const [tempAiKey, setTempAiKey] = useState(getAiApiKey());
   const [tempGeminiKey, setTempGeminiKey] = useState(getGeminiApiKey());
@@ -179,6 +181,25 @@ export function Trades() {
     list.forEach(r => { const k = format(r.d, "yyyy-MM-dd"); if (!m.has(k)) m.set(k, []); m.get(k)!.push(r); });
     return Array.from(m.entries());
   }, [list]);
+
+  useEffect(() => {
+    if (!revealDays.length) return;
+    let last = -1;
+    groups.forEach(([k], i) => { if (revealDays.includes(k)) last = i; });
+    if (last + 1 > shownDays) setShownDays(last + 1);
+  }, [groups, revealDays, shownDays]);
+
+  /** After an import: drop every filter that could hide the new trades, and say where they went */
+  const showImported = (dates: Date[]): string[] => {
+    if (!dates.length) return [];
+    clearFilters();
+    setFilterRange("ALL");
+    setRevealDays(Array.from(new Set(dates.map(d => format(d, "yyyy-MM-dd")))));
+    const ts = dates.map(d => d.getTime());
+    const from = new Date(Math.min(...ts)), to = new Date(Math.max(...ts));
+    const day = (d: Date) => format(d, "MMM d, yyyy");
+    return [`Saved to ${selectedAccount?.name ? `"${selectedAccount.name}"` : "this account"}, dated ${day(from)}${day(from) === day(to) ? "" : ` to ${day(to)}`}. Filters were cleared so they show below.`];
+  };
 
   /* ───────── log and edit ───────── */
 
@@ -353,6 +374,7 @@ export function Trades() {
     const review = csvReview;
     const have = new Set(allTrades.filter(t => t.accountId === selectedAccountId).map(tradeKey));
     let saved = 0, skipped = review?.skipped || 0;
+    const savedDates: Date[] = [];
     const tail = () => [
       ...(skipped > 0 ? [`${nTrades(skipped)} already in your journal ${skipped === 1 ? "was" : "were"} skipped.`] : []),
       ...(review?.errors.length ? [`${review.errors.length} line${review.errors.length === 1 ? "" : "s"} could not be read and ${review.errors.length === 1 ? "was" : "were"} left out.`, ...issueLines(review.errors)] : []),
@@ -397,10 +419,12 @@ export function Trades() {
           ...(src?.sentiment ? { sentiment: src.sentiment } : {}),
         });
         saved++;
+        savedDates.push(when);
       }
-      setImportNote({ bad: false, title: saved > 0 ? `${nTrades(saved)} imported${review ? ` from ${review.file}` : ""}` : "Nothing was imported", lines: tail() });
+      setImportNote({ bad: false, title: saved > 0 ? `${nTrades(saved)} imported${review ? ` from ${review.file}` : ""}` : "Nothing was imported", lines: [...showImported(savedDates), ...tail()] });
       if (saved > 0) play('success');
     } catch (error: any) {
+      showImported(savedDates);
       setImportNote({ bad: true, title: "Some trades were not saved", lines: [`${nTrades(saved)} saved before it stopped.${error?.message ? ` ${error.message}` : ""} Import the file again to add the rest; the saved ones will be skipped.`, ...tail()] });
       play('error');
     }
@@ -474,6 +498,8 @@ export function Trades() {
   };
 
   const handleSaveImportedTrades = async (extractedTrades: any[]) => {
+    const savedDates: Date[] = [];
+    let undated = 0;
     try {
       for (const t of extractedTrades) {
         const grossPnl = parseFloat(t.profit) || 0;
@@ -489,9 +515,8 @@ export function Trades() {
 
         const pnl = grossPnl - Math.abs(comm);
         const isoDate = normalizeImportedDateTime(t.date_time);
-        const now = new Date();
-        now.setFullYear(2026);
-        const dateStr = isoDate || now.toISOString();
+        if (!isoDate) undated++;
+        const dateStr = isoDate || new Date().toISOString();
         const reason = t.close_reason && t.close_reason !== 'Unknown' ? t.close_reason : "";
 
         await addTrade({
@@ -512,10 +537,17 @@ export function Trades() {
           tags: reason ? [reason] : [],
           strategy: t.strategy || "",
         });
+        savedDates.push(new Date(dateStr));
       }
-      if (extractedTrades.length > 0) play('success');
+      setImportNote({
+        bad: false,
+        title: savedDates.length > 0 ? `${nTrades(savedDates.length)} imported from the screenshot` : "Nothing was imported",
+        lines: [...showImported(savedDates), ...(undated > 0 ? [`${nTrades(undated)} had no readable date, so ${undated === 1 ? "it was" : "they were"} saved under today. Open ${undated === 1 ? "it" : "them"} to set the right day.`] : [])],
+      });
+      if (savedDates.length > 0) play('success');
     } catch (error: any) {
-      setExtractionError(error?.message ? `Some trades were not saved. ${error.message}` : "Some trades were not saved. Try the import again.");
+      showImported(savedDates);
+      setExtractionError(`${nTrades(savedDates.length)} saved before it stopped. ${error?.message ? `Reason: ${error.message}` : "Try the import again."}`);
       play('error');
     }
   };

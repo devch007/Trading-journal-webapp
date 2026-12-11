@@ -106,7 +106,7 @@ export function getTradeDate(dateInput: any): Date {
 
 /**
  * Normalises a raw date_time string extracted from a screenshot into a clean
- * ISO-8601 string with year forced to 2026.
+ * ISO-8601 string. A year in the text is kept; without one the latest past year is used.
  * Input may be MT5 format ("2026.04.03 14:30"), a date without explicit year,
  * null, or undefined.
  * Returns an ISO string like "2026-04-03T14:30:00" or null when nothing can be parsed.
@@ -125,8 +125,12 @@ export function normalizeImportedDateTime(dateTimeStr: string | null | undefined
   const hasDateInfo = /\d{2}[./-]\d{2}/.test(dateTimeStr);
 
   if (has4DigitYear || hasDateInfo) {
-    // force year to 2026
-    d.setFullYear(2026);
+    // A year written in the text is kept. Without one, it is this year, or last year when that would be in the future
+    if (!has4DigitYear) {
+      const now = new Date();
+      d.setFullYear(now.getFullYear());
+      if (d.getTime() > now.getTime() + 2 * 24 * 60 * 60 * 1000) d.setFullYear(now.getFullYear() - 1);
+    }
     return d.toISOString();
   }
 
