@@ -37,6 +37,25 @@ export interface Trade {
 const TRADES_CACHE_KEY = 'tradex_trades_cache_';
 const TRADES_SELECT_COLUMNS = 'id, userId, accountId, date, symbol, action, size, result, isPositive, pnl, createdAt, entry, exit, duration, session, confidence, tag, commission, strategy, notes, emotions, tags, rating, checklist, tradeType, sentiment';
 
+// Columns an older database may not have yet. The journal still works without them.
+const missing = new Set<string>();
+/** The column a database error says does not exist, if that is what the error is */
+export function missingColumn(error: { message?: string } | null | undefined): string | null {
+  const m = (error?.message || '').match(/column (?:\w+\.)?"?(\w+)"? does not exist|Could not find the '(\w+)' column/i);
+  return m ? m[1] || m[2] : null;
+}
+const selectColumns = () => TRADES_SELECT_COLUMNS.split(', ').filter(c => !missing.has(c)).join(', ');
+const without = <T extends Record<string, any>>(row: T): T => Object.fromEntries(Object.entries(row).filter(([k]) => !missing.has(k))) as T;
+/** Runs a request again without each column the database turns out not to have */
+async function tolerant<R extends { error: any }>(run: () => PromiseLike<R>): Promise<R> {
+  for (let i = 0; ; i++) {
+    const res = await run();
+    const col = missingColumn(res.error);
+    if (!col || missing.has(col) || i >= 12 || ['id', 'userId', 'accountId', 'date', 'symbol', 'pnl'].includes(col)) return res;
+    missing.add(col);
+  }
+}
+
 export function useTrades() {
   const { user } = useAuth();
 
@@ -67,13 +86,13 @@ export function useTrades() {
     }
 
     // every trade, however long the history: one request returns at most 1000 rows
-    const { data, error } = await fetchAllRows<any>((from, to) => supabase
+    const { data, error } = await tolerant(() => fetchAllRows<any>((from, to) => supabase
       .from('trades')
-      .select(TRADES_SELECT_COLUMNS)
+      .select(selectColumns())
       .eq('userId', user.id)
       .order('createdAt', { ascending: false })
       .order('id', { ascending: true })
-      .range(from, to));
+      .range(from, to)));
 
     if (mine !== latestLoad.current) return;
     if (error) {
@@ -156,13 +175,10 @@ export function useTrades() {
     if (!user) return;
     
     try {
-      const { error } = await supabase
+      const createdAt = new Date().toISOString();
+      const { error } = await tolerant(() => supabase
         .from('trades')
-        .insert([{
-          ...tradeData,
-          userId: user.id,
-          createdAt: new Date().toISOString()
-        }]);
+        .insert([without({ ...tradeData, userId: user.id, createdAt })]));
       
       if (error) throw error;
       
@@ -195,10 +211,10 @@ export function useTrades() {
   const updateTrades = useCallback(async (tradeIds: string[], data: Partial<Trade>) => {
     if (!user) return;
     try {
-      const { error } = await supabase
+      const { error } = await tolerant(() => supabase
         .from('trades')
-        .update(data)
-        .in('id', tradeIds);
+        .update(without(data))
+        .in('id', tradeIds));
       
       if (error) {
         alert(`Database Update Error: ${error.message}`);
