@@ -130,7 +130,12 @@ export function Overview() {
   const shownEq = hoverEq ? hoverEq.eq : s.net;
 
   const coachData = useMemo(() => ({ cfd, fut, journals: dailyJournals, cfdAccounts, futAccounts, name }), [cfd, fut, dailyJournals, cfdAccounts, futAccounts, name]);
-  const coach = useCoach(coachData);
+  const coach = useCoach(coachData, { ready: !cfdLoading && !futLoading });
+  // Something the coach said on its own that the trader has not opened yet
+  const lastSaid = coach.messages[coach.messages.length - 1];
+  const [seenOpener, setSeenOpener] = useState(() => { try { return localStorage.getItem("tradex_coach_seen_opener") || ""; } catch { return ""; } });
+  const unread = !!lastSaid?.opener && !lastSaid.streaming && lastSaid.id !== seenOpener ? lastSaid : null;
+  const teaser = unread ? unread.content.replace(/```[\s\S]*?(```|$)/g, " ").replace(/[*_#>`]/g, "").replace(/\s+/g, " ").trim() : "";
   const shownCfdAccounts = src === "futures" ? [] : cfdAccounts;
   const shownFutAccounts = src === "cfd" ? [] : futAccounts;
   const reviewData = useMemo(() => (src === "all" ? coachData : { ...coachData, cfd: src === "cfd" ? cfd : [], fut: src === "futures" ? fut : [], journals: src === "futures" ? dailyJournals : [], cfdAccounts: shownCfdAccounts, futAccounts: shownFutAccounts }), [coachData, src]);
@@ -138,7 +143,7 @@ export function Overview() {
   const review = useDailyReview(reviewData, reviewRows, !cfdLoading && !futLoading, src);
   const insights = useMemo(() => { const ids = new Set(rows.map(t => t.id)); return findInsights(coach.rows.filter(t => ids.has(t.id))); }, [rows, coach.rows]);
   const asks = useMemo(() => [...insights.slice(0, 2).map(i => i.ask), ...DEFAULT_ASKS].slice(0, 4), [insights]);
-  const askCoach = (q?: string) => { setCoachOpen(true); if (q && q.trim()) { coach.send(q); setAsk(""); } };
+  const askCoach = (q?: string) => { setCoachOpen(true); if (lastSaid?.opener) { setSeenOpener(lastSaid.id); try { localStorage.setItem("tradex_coach_seen_opener", lastSaid.id); } catch {} } if (q && q.trim()) { coach.send(q); setAsk(""); } };
   const lastAnswer = [...coach.messages].reverse().find(m => m.role === "ai" && !m.error && !m.streaming);
   const lastText = lastAnswer ? parseAnswer(lastAnswer.content).filter(p => p.t === "md").map(p => (p as { text: string }).text).join(" ").replace(/[*#`]/g, "") : "";
   const lead = insights.find(i => i.tone === "warn") || insights[0];
@@ -171,10 +176,17 @@ export function Overview() {
 
         <CoachPanel open={coachOpen} onClose={() => setCoachOpen(false)} onExpand={() => navigate("/ai-engine")} coach={coach} asks={asks} />
         <AnimatePresence>
+          {!coachOpen && unread && teaser && (
+            <motion.button key="teaser" initial={{ opacity: 0, y: 10, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8 }} transition={{ ease: EASE, duration: 0.4 }} onClick={() => askCoach()}
+              className="fixed z-50 bottom-[72px] right-5 sm:bottom-[84px] sm:right-7 max-w-[300px] text-left text-[12.5px] leading-relaxed px-3.5 py-3 rounded-2xl rounded-br-md cursor-pointer border ink-t2" style={{ background: "var(--i-overlay)", borderColor: "var(--i-line-2)", boxShadow: "0 12px 40px rgb(0 0 0 / .28)" }}>
+              {teaser.length > 150 ? `${teaser.slice(0, 149).replace(/\s+\S*$/, "")}…` : teaser}
+            </motion.button>
+          )}
           {!coachOpen && all.length > 0 && (
-            <motion.button initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }} transition={{ ease: EASE }} onClick={() => askCoach()}
+            <motion.button key="ask" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }} transition={{ ease: EASE }} onClick={() => askCoach()}
               className="fixed z-50 bottom-5 right-5 sm:bottom-7 sm:right-7 h-11 pl-2.5 pr-4 rounded-full inline-flex items-center gap-2.5 text-[13px] cursor-pointer border" style={{ background: "var(--i-overlay)", borderColor: "var(--i-line-2)", boxShadow: "0 12px 40px rgb(0 0 0 / .28)", fontWeight: 500 }}>
-              <Orb size={24} live={coach.busy} /> Ask coach
+              <Orb size={24} live={coach.busy || !!unread} /> {unread ? "Coach has a note" : "Ask coach"}
+              {unread && <span aria-hidden className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full" style={{ background: "var(--i-violet)", boxShadow: "0 0 0 3px var(--i-overlay)" }} />}
             </motion.button>
           )}
         </AnimatePresence>

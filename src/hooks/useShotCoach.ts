@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { play } from '../lib/sound';
 import { streamCoachReply } from '../lib/coachRequest';
-import { coachSystemPrompt, type CoachData } from '../lib/coachContext';
+import { coachSystemPrompt, normalize, type CoachData } from '../lib/coachContext';
+import { useCoachExtras } from './useCoachExtras';
 import { shrinkDataUrl } from '../lib/imageShrink';
 import { shotPrompt, type Shot } from '../lib/screenshots';
 import type { CoachMessage } from './useCoach';
@@ -17,6 +18,8 @@ export function useShotCoach(data: CoachData, shot: Shot | null, picture: () => 
   const key = shot?.id || '';
   const [messages, setMessages] = useState<CoachMessage[]>(() => chats.get(key) || []);
   const [busy, setBusy] = useState(false);
+  const rows = useMemo(() => normalize(data), [data.cfd, data.fut, data.cfdAccounts, data.futAccounts]);
+  const extra = useCoachExtras(rows);
   const ref = useRef(messages); ref.current = messages;
   const current = useRef(key); current.current = key;
   const small = useRef<{ key: string; p: Promise<string | null> } | null>(null);
@@ -45,7 +48,7 @@ export function useShotCoach(data: CoachData, shot: Shot | null, picture: () => 
     const show = (content: string) => { if (current.current === mine) setMessages(m => m.some(x => x.id === aid) ? m.map(x => x.id === aid ? { ...x, content } : x) : [...m, { id: aid, role: 'ai', content, at: Date.now(), streaming: true }]); };
     const { reply, error } = await streamCoachReply({
       messages: [
-        { role: 'system', content: coachSystemPrompt(data) },
+        { role: 'system', content: coachSystemPrompt({ ...data, extra }) },
         { role: 'system', content: shotPrompt(shot, !!image) },
         ...history.map(m => ({ role: m.role === 'ai' ? 'assistant' as const : 'user' as const, content: m.content })),
         { role: 'user', content: q },
@@ -57,7 +60,7 @@ export function useShotCoach(data: CoachData, shot: Shot | null, picture: () => 
     put(m => [...m.filter(x => x.id !== aid), final]);
     play(reply ? 'receive' : 'error');
     setBusy(false);
-  }, [busy, data, shot, picture]);
+  }, [busy, data, extra, shot, picture]);
 
   const clear = useCallback(() => { chats.delete(key); setMessages([]); }, [key]);
   return { messages, busy, send, clear };

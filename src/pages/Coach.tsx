@@ -9,9 +9,9 @@ import { useFuturesTrades } from '../hooks/useFuturesTrades';
 import { useFuturesAccounts } from '../hooks/useFuturesAccounts';
 import { useAccountContext } from '../contexts/AccountContext';
 import { useAuth } from '../contexts/AuthContext';
-import { useCoach } from '../hooks/useCoach';
+import { useCoach, speaksFirst, setSpeaksFirst } from '../hooks/useCoach';
 import { CoachChat, DEFAULT_ASKS, Orb } from '../components/coach/CoachChat';
-import { Rise, Seg, money } from '../components/futures/ui';
+import { Rise, Seg, Toggle, money } from '../components/futures/ui';
 import { Cols } from '../components/futures/InsightsView';
 import { Line } from '../components/coach/CoachBlocks';
 import { byWeekday } from '../lib/coachContext';
@@ -29,7 +29,8 @@ export function Coach() {
   const data = useMemo(() => ({ cfd, fut, journals: dailyJournals, cfdAccounts, futAccounts, name }), [cfd, fut, dailyJournals, cfdAccounts, futAccounts, name]);
   const [deep, setDeep] = useState(() => localStorage.getItem('tradex_coach_depth') === 'deep');
   const [range, setRange] = useState<'7' | '30' | 'all'>('all');
-  const coach = useCoach(data, { deep });
+  const [first, setFirst] = useState(speaksFirst);
+  const coach = useCoach(data, { deep, ready: !cfdLoading && !futLoading });
   // A question handed over from another page (/ai-engine?ask=...) is sent once the journal has loaded
   const [params, setParams] = useSearchParams();
   const handed = useRef(false);
@@ -83,6 +84,7 @@ export function Coach() {
               <h1 className="ink-title ink-grad">Coach</h1>
             </div>
             <div className="flex items-center gap-2.5">
+              <span className="hidden sm:inline-flex items-center gap-2 text-[12px] ink-t3" title="The coach starts the conversation when your journal has something new"><Toggle on={first} onChange={v => { setFirst(v); setSpeaksFirst(v); }} label="Coach speaks first" />Speaks first</span>
               <Seg value={deep ? 'deep' : 'quick'} onChange={v => { setDeep(v === 'deep'); localStorage.setItem('tradex_coach_depth', v); }} options={[['quick', 'Quick'], ['deep', 'Deep']]} />
               <div className="hidden md:block"><ThemeToggle /></div>
             </div>

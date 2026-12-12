@@ -22,6 +22,8 @@ export interface CoachTrade {
 export interface CoachData {
   cfd: Trade[]; fut: FuturesTrade[]; journals?: FuturesDailyJournal[];
   cfdAccounts?: Account[]; futAccounts?: FuturesAccount[]; name?: string;
+  /** Ready-made sections about rules, goals, notes and charts (see coachExtras) */
+  extra?: string;
 }
 
 const HIDDEN = new Set(['IMPORTED', 'OCR']);
@@ -199,7 +201,7 @@ const MAX_CHARS = 52_000;
 export function buildCoachContext(d: CoachData, now = new Date()): string {
   const rows = normalize(d);
   const head = `TRADER'S JOURNAL STATEMENT (generated ${format(now, "EEEE, MMM d yyyy 'at' HH:mm")}, trader's local time)`;
-  if (!rows.length) return `${head}\nNo trades have been logged yet.`;
+  if (!rows.length) return `${head}\nNo trades have been logged yet.${d.extra ? `\n${d.extra.slice(0, 6000)}` : ''}`;
 
   const o = overall(rows);
   const since = (from: Date) => rows.filter(t => t.at >= from);
@@ -259,6 +261,8 @@ ${period('Last 30 days', since(subDays(now, 30)))}`];
   }).filter(Boolean);
   if (notes.length) parts.push(`\nDAILY JOURNAL NOTES (latest ${notes.length})\n${notes.join('\n')}`);
 
+  if (d.extra) parts.push(d.extra.slice(0, 6000));
+
   const fixed = parts.join('\n');
   const list: string[] = [];
   let used = fixed.length + 120;
@@ -277,7 +281,7 @@ ${period('Last 30 days', since(subDays(now, 30)))}`];
 export function coachSystemPrompt(d: CoachData, now = new Date()): string {
   return `You are the trading coach built into TradeX, a trading journal app. You are talking with ${d.name || 'the trader'}, whose journal statement is below. They use you to understand their own trading: what is working, what is costing them money, and whether they are sticking to their plan.
 
-The statement was generated from their logged trades a moment ago and is everything you know about them. Work from their real numbers, dates, markets and tags. When the statement does not contain what a question needs (too few trades, nothing tagged, no notes), say that plainly instead of guessing, and when a pattern rests on only a few trades, say how many.
+The statement was generated from their journal a moment ago and is everything you know about them: every trade, their accounts and limits, their own rules and how often they broke them, their checklist, goals and written notes. Work from their real numbers, dates, markets and tags. When the statement does not contain what a question needs (too few trades, nothing tagged, no notes), say that plainly instead of guessing, and when a pattern rests on only a few trades, say how many.
 
 You coach execution, risk and psychology. You do not predict markets or tell them what to buy or sell.
 
