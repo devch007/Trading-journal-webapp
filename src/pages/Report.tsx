@@ -19,6 +19,7 @@ import { Card, Nothing, Cols, HBars } from '../components/futures/InsightsView';
 import { normalize, overall, groupBy, byHour, bySession, findInsights, type CoachTrade, type Group } from '../lib/coachContext';
 import { compareWeeks, dayRows, isSameWeek, lastTradedWeek, notesKey, shiftWeek, topTrades, tradesInWeek, weekHeadline, weekLabel, weekStart, weekTakeaways, type Change } from '../lib/weeklyReport';
 import { PrintHeader, Takeaways, TradeLog, WeekCurve } from '../components/ReportPrint';
+import { WeekCompare } from '../components/WeekCompare';
 
 type Source = 'all' | 'cfd' | 'futures';
 const SOURCES = [['all', 'Everything'], ['cfd', 'CFD'], ['futures', 'Futures']] as const;
@@ -84,6 +85,7 @@ export function Report() {
 
   const [start, setStart] = useState(() => weekStart(new Date()));
   const [source, setSource] = useState<Source>('all');
+  const [view, setView] = useState<'report' | 'compare'>('report');
 
   const all = useMemo(() => normalize({ cfd, fut, cfdAccounts, futAccounts }), [cfd, fut, cfdAccounts, futAccounts]);
   const scoped = useMemo(() => (source === 'all' ? all : all.filter(t => t.src === source)), [all, source]);
@@ -165,11 +167,13 @@ export function Report() {
               <button className="ink-btn-ghost" onClick={() => setStart(weekStart(new Date()))} disabled={current}>This week</button>
             </div>
             <Seg value={source} onChange={v => setSource(v)} options={SOURCES} />
+            <Seg value={view} onChange={v => setView(v)} options={[['report', 'Report'], ['compare', 'Compare weeks']] as const} />
             <button className="ink-btn-ghost sm:ml-auto" onClick={askCoach}><Sparkles className="w-3.5 h-3.5" />Ask coach to review this week</button>
           </div>
 
           <PrintHeader name={name} label={label} sub={SOURCE_NAME[source]} />
 
+          {view === 'compare' ? <WeekCompare rows={scoped} start={start} sourceName={SOURCE_NAME[source]} /> : (<>
           <Rise className="rp-rise">
             <div className="ink-label rp-noprint">Weekly report · {name}</div>
             <h2 className="text-[28px] sm:text-[38px] ink-num mt-2">{label}</h2>
@@ -286,6 +290,8 @@ export function Report() {
                 <TradeLog rows={rows} />
               </Card>
             </div>
+          </>)}
+
           </>)}
 
           <Card i={8} title="Notes" right={<span className="rp-noprint">Saved to your account</span>} className={`rp-card rp-rise ${notes.trim() ? '' : 'rp-noprint'}`}>

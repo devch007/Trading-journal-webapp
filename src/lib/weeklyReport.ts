@@ -194,3 +194,42 @@ export function weekTakeaways(rows: CoachTrade[], start: Date, prev: CoachTrade[
   if (o.fees > 0 && won > 0 && o.fees >= won * 0.1) add('fees', 'info', `Fees came to ${flat(o.fees)}, which is ${Math.round((o.fees / won) * 100)}% of what your winners made.`);
   return out;
 }
+
+/* ------------------------------------------------------- comparing weeks */
+
+/** Mondays of every week that has a trade, newest first */
+export function tradedWeeks(rows: CoachTrade[]): Date[] {
+  const seen = new Map<string, Date>();
+  rows.forEach(t => { const w = weekStart(t.at); seen.set(weekKey(w), w); });
+  return [...seen.values()].sort((a, b) => b.getTime() - a.getTime());
+}
+
+export interface CurvePoint { x: number; y: number }
+
+/**
+ * Running total through one week. `x` is days since Monday 00:00 (0 to 7), so two
+ * weeks can be drawn over each other. Starts at 0 on Monday and holds its last
+ * value to `until` (the end of the week, or now for a week still in progress).
+ */
+export function weekCurve(rows: CoachTrade[], start: Date, until?: Date): CurvePoint[] {
+  const from = weekStart(start).getTime(), DAY = 24 * 60 * 60 * 1000;
+  const pts: CurvePoint[] = [{ x: 0, y: 0 }];
+  let eq = 0;
+  tradesInWeek(rows, start).slice().sort((a, b) => a.at.getTime() - b.at.getTime()).forEach(t => {
+    eq += t.pnl;
+    pts.push({ x: Math.min(7, Math.max(0, (t.at.getTime() - from) / DAY)), y: eq });
+  });
+  const end = Math.min(7, Math.max(pts[pts.length - 1].x, until ? (until.getTime() - from) / DAY : 7));
+  if (end > pts[pts.length - 1].x) pts.push({ x: end, y: eq });
+  return pts;
+}
+
+/** One plain line on how week A did against week B */
+export function compareHeadline(a: CoachTrade[], b: CoachTrade[], labelB: string): string {
+  if (!a.length && !b.length) return 'Neither week has any trades.';
+  if (!a.length) return `No trades this week yet. ${labelB} ended at ${cash(overall(b).net)}.`;
+  if (!b.length) return `No trades in ${labelB} to compare against.`;
+  const diff = overall(a).net - overall(b).net;
+  if (Math.abs(diff) < 0.005) return `Level with ${labelB}.`;
+  return `${diff > 0 ? 'Ahead of' : 'Behind'} ${labelB} by ${flat(diff)}.`;
+}

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { overall, type CoachTrade } from './coachContext';
-import { compareWeeks, dayRows, isSameWeek, lastTradedWeek, notesKey, shiftWeek, topTrades, tradesInWeek, weekEnd, weekKey, weekLabel, weekStart, weekHeadline, weekTakeaways } from './weeklyReport';
+import { compareWeeks, dayRows, isSameWeek, lastTradedWeek, notesKey, shiftWeek, topTrades, tradesInWeek, weekEnd, weekKey, weekLabel, weekStart, weekHeadline, weekTakeaways, tradedWeeks, weekCurve, compareHeadline } from './weeklyReport';
 
 let seq = 0;
 const t = (date: string, pnl: number, extra: Partial<CoachTrade> = {}): CoachTrade =>
@@ -149,5 +149,24 @@ describe('weekTakeaways', () => {
     expect(ids(out)).toContain('big-loss:warn');
     expect(ids(out)).toContain('payoff:warn');
     expect(weekTakeaways([], mon)).toEqual([]);
+  });
+});
+
+describe('comparing weeks', () => {
+  const mon = new Date(2026, 11, 7);
+  const rows = [t('2026-12-07T12:00:00', 100), t('2026-12-09T00:00:00', -40), t('2026-11-30T10:00:00', 20)];
+  it('lists traded weeks, newest first', () => {
+    expect(tradedWeeks(rows).map(weekKey)).toEqual(['2026-12-07', '2026-11-30']);
+  });
+  it('draws a running total on a Monday-to-Sunday axis', () => {
+    expect(weekCurve(rows, mon)).toEqual([{ x: 0, y: 0 }, { x: 0.5, y: 100 }, { x: 2, y: 60 }, { x: 7, y: 60 }]);
+    expect(weekCurve(rows, mon, new Date(2026, 11, 10))).toEqual([{ x: 0, y: 0 }, { x: 0.5, y: 100 }, { x: 2, y: 60 }, { x: 3, y: 60 }]);
+    expect(weekCurve([], mon)).toEqual([{ x: 0, y: 0 }, { x: 7, y: 0 }]);
+  });
+  it('says who is ahead', () => {
+    const a = tradesInWeek(rows, mon), b = tradesInWeek(rows, shiftWeek(mon, -1));
+    expect(compareHeadline(a, b, 'Nov 30 – Dec 6')).toBe('Ahead of Nov 30 – Dec 6 by $40.');
+    expect(compareHeadline(b, a, 'last week')).toBe('Behind last week by $40.');
+    expect(compareHeadline([], [], 'x')).toBe('Neither week has any trades.');
   });
 });

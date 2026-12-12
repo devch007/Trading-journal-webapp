@@ -96,6 +96,8 @@
   .rp-root .rp-page h2 { font-size: 25px !important; margin-top: 4px !important; }
   .rp-root .rp-days.py-2\.5 { padding-top: 6px !important; padding-bottom: 6px !important; }
   .rp-root .rp-page .grid.gap-5 { gap: 11px !important; }
+  .rp-root .rp-wide-chart { display: block !important; }
+  .rp-root .rp-cols3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
   .rp-root .rp-2col, .rp-root .rp-cols2 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
   .rp-root .rp-2col > .rp-wide { grid-column: span 2; }
   .rp-root .rp-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 8px !important; }
