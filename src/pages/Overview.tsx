@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence, MotionConfig } from "motion/react";
-import { Plus, Menu, ChevronLeft, ChevronRight, ArrowUpRight, ArrowUp, Shield, X } from "lucide-react";
+import { Plus, Menu, ChevronLeft, ChevronRight, ArrowUpRight, Shield, X } from "lucide-react";
 import { format, isSameDay, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, addMonths, subMonths, subDays } from "date-fns";
 import "../styles/ink.css";
 import { ThemeToggle } from "../components/ThemeToggle";
@@ -21,7 +21,6 @@ import { EASE, money, tone, Rise, CountUp, Seg, grad, EmptyArt } from "../compon
 import { useCoach } from "../hooks/useCoach";
 import { CoachPanel } from "../components/coach/CoachPanel";
 import { Orb, DEFAULT_ASKS, Answer } from "../components/coach/CoachChat";
-import { parseAnswer } from "../components/coach/CoachBlocks";
 import { useDailyReview } from "../hooks/useDailyReview";
 import { BreakdownCard } from "../components/BreakdownCard";
 import { findInsights } from "../lib/coachContext";
@@ -57,9 +56,10 @@ export function Overview() {
   const setSource = (v: Source) => { setSourceState(v); localStorage.setItem("tradex_overview_mode", v); };
   const [range, setRange] = useState<Range>("ALL");
   const [month, setMonth] = useState(new Date());
-  const [logOpen, setLogOpen] = useState(false);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [hoverEq, setHoverEq] = useState<{ label: string; eq: number } | null>(null);
+  // The header button is gone; the keyboard shortcut still opens the log window
+  const [logOpen, setLogOpen] = useState(false);
   const [coachOpen, setCoachOpen] = useState(false);
   const [ask, setAsk] = useState("");
 
@@ -121,8 +121,6 @@ export function Overview() {
   const monthDays = eachDayOfInterval({ start: startOfWeek(startOfMonth(month), { weekStartsOn: 1 }), end: endOfWeek(endOfMonth(month), { weekStartsOn: 1 }) });
   const monthNet = monthDays.filter(d => d.getMonth() === month.getMonth()).reduce((a, d) => a + (allDays.get(dk(d))?.pnl || 0), 0);
   const maxDay = Math.max(1, ...[...allDays.values()].map(v => Math.abs(v.pnl)));
-  const recent = [...rows].reverse().slice(0, 8);
-  const maxAbs = Math.max(1, ...recent.map(t => Math.abs(t.pnl)));
   const last7 = scoped.filter(t => t.at >= subDays(now, 7)).reduce((a, t) => a + t.pnl, 0);
 
   const hour = now.getHours();
@@ -144,9 +142,6 @@ export function Overview() {
   const insights = useMemo(() => { const ids = new Set(rows.map(t => t.id)); return findInsights(coach.rows.filter(t => ids.has(t.id))); }, [rows, coach.rows]);
   const asks = useMemo(() => [...insights.slice(0, 2).map(i => i.ask), ...DEFAULT_ASKS].slice(0, 4), [insights]);
   const askCoach = (q?: string) => { setCoachOpen(true); if (lastSaid?.opener) { setSeenOpener(lastSaid.id); try { localStorage.setItem("tradex_coach_seen_opener", lastSaid.id); } catch {} } if (q && q.trim()) { coach.send(q); setAsk(""); } };
-  const lastAnswer = [...coach.messages].reverse().find(m => m.role === "ai" && !m.error && !m.streaming);
-  const lastText = lastAnswer ? parseAnswer(lastAnswer.content).filter(p => p.t === "md").map(p => (p as { text: string }).text).join(" ").replace(/[*#`]/g, "") : "";
-  const lead = insights.find(i => i.tone === "warn") || insights[0];
 
   const slice = (label: string, l: typeof rows, long?: string) => ({ label, long, value: l.reduce((a, t) => a + t.pnl, 0), n: l.length, wins: l.filter(t => t.pnl > 0).length });
   const LONG_DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -154,7 +149,6 @@ export function Overview() {
   const hours = useMemo(() => { const m = new Map<number, typeof rows>(); rows.forEach(t => { const h = t.at.getHours(); m.set(h, [...(m.get(h) || []), t]); }); return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([h, l]) => slice(String(h).padStart(2, "0"), l, `${String(h).padStart(2, "0")}:00`)); }, [rows]);
   const sessions = useMemo(() => { const m = new Map<string, typeof rows>(); rows.forEach(t => { if (t.session) m.set(t.session, [...(m.get(t.session) || []), t]); }); return [...m.entries()].map(([k, l]) => slice(k, l)).sort((a, b) => b.value - a.value); }, [rows]);
   const open = (t: Row) => navigate(t.src === "futures" ? "/futures" : "/trades");
-  const logTrade = () => (src === "futures" || (src === "all" && cfd.length === 0 && fut.length > 0) ? navigate("/futures") : setLogOpen(true));
   const active = src === "futures" ? [] : violations.filter(v => !dismissed.has(v.ruleId));
 
   return (
@@ -168,7 +162,6 @@ export function Overview() {
             </div>
             {<div className="min-w-0 overflow-x-auto no-scrollbar"><Seg value={source} onChange={v => setSource(v)} options={[["all", "All"], ["cfd", "CFD"], ["futures", "Futures"]] as const} /></div>}
             <div className="flex items-center gap-2 shrink-0">
-              <button className="ink-btn" onClick={logTrade}><Plus className="w-3.5 h-3.5" /><span className="hidden sm:inline">Log trade</span></button>
               <div className="hidden md:block"><ThemeToggle /></div>
             </div>
           </div>
@@ -286,9 +279,9 @@ export function Overview() {
                 </Rise>
               )}
 
-              {/* What stands out + coach */}
+              {/* What stands out */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-                <Card i={3} className="lg:col-span-2" title="What stands out" right={insights.length ? "Tap one to ask the coach" : undefined}>
+                <Card i={3} className="lg:col-span-3" title="What stands out" right={insights.length ? "Tap one to ask the coach" : undefined}>
                   {insights.length === 0 ? <Nothing>Patterns show up here after a few more trades</Nothing> : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
                       {insights.slice(0, 6).map(it => (
@@ -303,25 +296,6 @@ export function Overview() {
                     </div>
                   )}
                 </Card>
-
-                <Rise i={4} className="ink-card ink-hero ink-hero-up overflow-hidden p-5 sm:p-6 flex flex-col">
-                  <div className="flex items-center gap-3">
-                    <Orb size={34} live />
-                    <div className="min-w-0"><h3 className="text-[15px] leading-tight">Coach</h3><p className="text-[11.5px] ink-t3 mt-0.5">Knows all {coach.rows.length} of your trades</p></div>
-                  </div>
-                  <p className="text-[13.5px] ink-t2 leading-relaxed mt-4 flex-1">
-                    {lastAnswer ? <><span className="ink-label block mb-1.5">Last answer</span>{lastText.slice(0, 190)}{lastText.length > 190 ? "…" : ""}</>
-                      : lead ? <><span style={{ color: "var(--i-tx)", fontWeight: 500 }}>{lead.label}: {lead.value}.</span> {lead.detail} <span className="ink-t3 block mt-2">Ask me why, or anything else about your trading.</span></>
-                      : "Ask me anything about your trades, your habits or your accounts."}
-                  </p>
-                  <form className="mt-4 flex items-center gap-2 rounded-full pl-4 pr-1.5 h-11 border" style={{ background: "var(--i-raised)", borderColor: "var(--i-line)" }} onSubmit={e => { e.preventDefault(); askCoach(ask); }}>
-                    <input value={ask} onChange={e => setAsk(e.target.value)} placeholder="Ask your coach…" aria-label="Ask your coach" className="flex-1 min-w-0 bg-transparent outline-none text-[13.5px] placeholder:text-[var(--i-tx-4)]" style={{ color: "var(--i-tx)" }} />
-                    <button type="submit" aria-label="Ask" className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer" style={{ background: "var(--i-cta)", color: "var(--i-cta-tx)" }}><ArrowUp className="w-4 h-4" /></button>
-                  </form>
-                  <div className="flex flex-wrap gap-1.5 mt-3">
-                    {(lastAnswer ? [["Continue the chat", ""]] : DEFAULT_ASKS.slice(0, 2).map(a => [a, a])).map(([label, q]) => <button key={label} onClick={() => askCoach(q)} className="ink-chip cursor-pointer hover:opacity-80">{label}</button>)}
-                  </div>
-                </Rise>
               </div>
 
               {/* When you trade */}
@@ -381,33 +355,11 @@ export function Overview() {
                 </Card>
               </div>
 
-              {/* Recent + accounts */}
+              {/* Accounts */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-                <Rise i={9} className="ink-card lg:col-span-2 overflow-hidden">
-                  <div className="flex items-center justify-between px-5 sm:px-6 pt-5 pb-3"><h3 className="text-[14px]">Latest trades</h3><button className="text-[12px] ink-t3 inline-flex items-center gap-1 cursor-pointer hover:opacity-80" onClick={() => navigate(src === "futures" || !cfd.length ? "/futures" : "/trades")}>See all <ArrowUpRight className="w-3 h-3" /></button></div>
-                  {recent.length === 0 && <div className="pb-6"><Nothing>No trades in this period</Nothing></div>}
-                  {recent.map(t => {
-                    const c = t.pnl > 0 ? UP : t.pnl < 0 ? DOWN : "var(--i-tx-4)";
-                    return (
-                      <div key={t.id} onClick={() => open(t)} className="ink-row relative flex items-center gap-3 px-5 sm:px-6 py-3 border-t cursor-pointer" style={{ borderColor: "var(--i-line)" }}>
-                        <span className="absolute left-0 top-2.5 bottom-2.5 w-[3px] rounded-r-full" style={{ background: grad(c, "bottom") }} />
-                        <span className="text-[12px] ink-t3 ink-tnum w-[44px] sm:w-[88px] shrink-0"><span className="hidden sm:inline">{format(t.at, "MMM d · ")}</span>{format(t.at, "HH:mm")}</span>
-                        <span className="text-[13px] min-w-0 truncate" style={{ fontWeight: 600 }}>{t.symbol}</span>
-                        <span className={`ink-chip ${t.long ? "ink-chip-up" : "ink-chip-down"}`}>{t.long ? "Long" : "Short"}</span>
-                        {both && src === "all" && <span className="ink-chip hidden sm:inline-flex">{t.src === "cfd" ? "CFD" : "Futures"}</span>}
-                        <span className="flex-1" />
-                        <span className="text-right w-[92px] sm:w-[120px] shrink-0">
-                          <span className={`block text-[14px] ink-num ${tone(t.pnl)}`}>{money(t.pnl)}</span>
-                          <span className="block h-[3px] rounded-full mt-1.5 ml-auto" style={{ width: `${Math.max(4, (Math.abs(t.pnl) / maxAbs) * 100)}%`, background: grad(c, "left") }} />
-                        </span>
-                      </div>
-                    );
-                  })}
-                </Rise>
-
-                <Card i={10} title="Accounts" right={<button className="inline-flex items-center gap-1 cursor-pointer hover:opacity-80" onClick={() => navigate("/accounts")}>Manage <ArrowUpRight className="w-3 h-3" /></button>}>
+                <Card i={10} className="lg:col-span-3" title="Accounts" right={<button className="inline-flex items-center gap-1 cursor-pointer hover:opacity-80" onClick={() => navigate("/accounts")}>Manage <ArrowUpRight className="w-3 h-3" /></button>}>
                   {shownCfdAccounts.length + shownFutAccounts.length === 0 ? <Nothing>Add an account to track its balance and limits</Nothing> : (
-                    <div className="space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                       {shownFutAccounts.map(a => {
                         const r = accountRisk(a, fut); const lim = hasLimits(a);
                         const col = r.status === "ok" ? UP : r.status === "warn" ? "var(--i-warn)" : DOWN;
