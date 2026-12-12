@@ -17,7 +17,10 @@
 }
 .rp-printonly { display: none; }
 
-@page { margin: 13mm 12mm; }
+/* No page margin: with none, the browser has nowhere to print its date, title and address. The report supplies its own. */
+@page { margin: 0; }
+.rp-sheet, .rp-sheet > tbody, .rp-sheet > tbody > tr, .rp-sheet > tbody > tr > td { display: block; width: 100%; padding: 0; border: 0; }
+.rp-sheet > thead, .rp-sheet > tfoot { display: none; }
 
 .rp-mast { align-items: flex-end; justify-content: space-between; gap: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--i-line-2); }
 .rp-log { border-collapse: collapse; font-size: 11.5px; font-variant-numeric: tabular-nums; }
@@ -59,7 +62,14 @@
     color-scheme: light;
     -webkit-print-color-adjust: exact; print-color-adjust: exact;
   }
-  .rp-root .rp-page { max-width: none !important; padding: 0 !important; }
+  .rp-root .rp-page { max-width: none !important; padding: 0 12mm !important; }
+  .rp-root .rp-sheet { display: table !important; width: 100% !important; border-collapse: collapse; }
+  .rp-root .rp-sheet > thead { display: table-header-group !important; }
+  .rp-root .rp-sheet > tfoot { display: table-footer-group !important; }
+  .rp-root .rp-sheet > tbody { display: table-row-group !important; }
+  .rp-root .rp-sheet > * > tr { display: table-row !important; }
+  .rp-root .rp-sheet > * > tr > td { display: table-cell !important; padding: 0 !important; }
+  .rp-root .rp-gap { height: 12mm; }
 
   /* 4. Controls stay on screen only; the print-only copies appear */
   .rp-root .rp-noprint { display: none !important; }

@@ -154,6 +154,9 @@ export function Report() {
           </PageHeader>
         </div>
 
+        {/* On paper this table repeats an empty strip at the top and bottom of every page: the page itself has no
+            margin, which is what keeps the browser from printing its own date, title and address lines */}
+        <table className="rp-sheet"><thead><tr><td><div className="rp-gap" /></td></tr></thead><tfoot><tr><td><div className="rp-gap" /></td></tr></tfoot><tbody><tr><td>
         <main className="ink-page rp-page space-y-5">
           <div className="rp-noprint flex flex-wrap items-center gap-2.5">
             <div className="flex items-center gap-1.5">
@@ -293,6 +296,7 @@ export function Report() {
 
           <p className="rp-printonly rp-foot text-[10.5px] ink-t3 text-center">TradeX weekly report · {name} · {label} · {SOURCE_NAME[source]}</p>
         </main>
+        </td></tr></tbody></table>
       </div>
     </MotionConfig>
   );
