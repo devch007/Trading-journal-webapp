@@ -121,12 +121,19 @@ function byMarket(rows: CoachTrade[]) {
   return [...m.entries()].map(([label, l]) => ({ label, n: l.length, net: l.reduce((a, t) => a + t.pnl, 0), wr: Math.round((l.filter(t => t.pnl > 0).length / l.length) * 100) })).sort((a, b) => b.net - a.net);
 }
 
+/** Days that have a trade, oldest first */
+function tradedDays(rows: CoachTrade[]): { date: Date; n: number; net: number }[] {
+  const m = new Map<string, { date: Date; n: number; net: number }>();
+  rows.forEach(t => { const k = format(t.at, 'yyyy-MM-dd'); if (!m.has(k)) m.set(k, { date: t.at, n: 0, net: 0 }); const d = m.get(k)!; d.n++; d.net += t.pnl; });
+  return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(x => x[1]);
+}
+
 /** One line that sums the week up */
-export function weekHeadline(rows: CoachTrade[], start: Date): string {
-  if (!rows.length) return 'No trades were logged this week.';
+export function weekHeadline(rows: CoachTrade[], _start?: Date, word = 'week'): string {
+  if (!rows.length) return `No trades were logged this ${word}.`;
   const o = overall(rows);
-  const traded = dayRows(rows, start).filter(d => d.n).length;
-  const kind = o.net > 0 ? 'A winning week' : o.net < 0 ? 'A losing week' : 'A flat week';
+  const traded = tradedDays(rows).length;
+  const kind = `A ${o.net > 0 ? 'winning' : o.net < 0 ? 'losing' : 'flat'} ${word}`;
   return `${kind}: ${cash(o.net)} from ${nTr(o.n)} over ${traded} day${traded === 1 ? '' : 's'}, with ${o.wins} won and ${o.losses} lost.`;
 }
 
@@ -134,7 +141,7 @@ export function weekHeadline(rows: CoachTrade[], start: Date): string {
  * Plain statements about one week, each worked out from that week's trades only
  * (plus last week's for the first one). Nothing is said unless the numbers back it.
  */
-export function weekTakeaways(rows: CoachTrade[], start: Date, prev: CoachTrade[] = []): Takeaway[] {
+export function weekTakeaways(rows: CoachTrade[], _start?: Date, prev: CoachTrade[] = [], word = 'week'): Takeaway[] {
   const out: Takeaway[] = [];
   if (!rows.length) return out;
   const o = overall(rows);
@@ -142,7 +149,7 @@ export function weekTakeaways(rows: CoachTrade[], start: Date, prev: CoachTrade[
 
   if (prev.length) {
     const p = overall(prev), diff = o.net - p.net;
-    if (Math.abs(diff) >= 0.005) add('vs-last', diff > 0 ? 'good' : 'warn', `${diff > 0 ? 'Better' : 'Worse'} than last week by ${flat(diff)} (${cash(p.net)} then, ${cash(o.net)} now).`);
+    if (Math.abs(diff) >= 0.005) add('vs-last', diff > 0 ? 'good' : 'warn', `${diff > 0 ? 'Better' : 'Worse'} than last ${word} by ${flat(diff)} (${cash(p.net)} then, ${cash(o.net)} now).`);
   }
 
   if (o.breakeven != null && o.wins && o.losses && o.n >= 4) {
@@ -157,15 +164,16 @@ export function weekTakeaways(rows: CoachTrade[], start: Date, prev: CoachTrade[
     else add('payoff', 'warn', `Your average loss (${flat(o.avgLoss)}) was bigger than your average win (${flat(o.avgWin)}): one loss undid ${(o.avgLoss / o.avgWin).toFixed(1)} wins.`);
   }
 
-  const days = dayRows(rows, start).filter(d => d.n);
+  const days = tradedDays(rows);
+  const dayName = (d: Date) => (word === 'week' ? DAY_NAMES[d.getDay()] : format(d, 'EEE MMM d'));
   if (days.length >= 2) {
     const best = days.reduce((a, d) => (d.net > a.net ? d : a)), worst = days.reduce((a, d) => (d.net < a.net ? d : a));
-    if (best.net > 0) add('best-day', 'good', `Best day was ${DAY_NAMES[best.date.getDay()]}: ${cash(best.net)} from ${nTr(best.n)}.`);
-    if (worst.net < 0) add('worst-day', 'warn', `Worst day was ${DAY_NAMES[worst.date.getDay()]}: ${cash(worst.net)} from ${nTr(worst.n)}.`);
+    if (best.net > 0) add('best-day', 'good', `Best day was ${dayName(best.date)}: ${cash(best.net)} from ${nTr(best.n)}.`);
+    if (worst.net < 0) add('worst-day', 'warn', `Worst day was ${dayName(worst.date)}: ${cash(worst.net)} from ${nTr(worst.n)}.`);
     const busy = days.reduce((a, d) => (d.n > a.n ? d : a));
     const others = days.filter(d => d !== busy);
     const usual = others.reduce((a, d) => a + d.n, 0) / others.length;
-    if (busy.n >= 4 && busy.n >= usual * 2 && busy.net < 0) add('busy-day', 'warn', `${DAY_NAMES[busy.date.getDay()]} had the most trades (${busy.n}, against about ${Math.round(usual)} on other days) and it lost money.`);
+    if (busy.n >= 4 && busy.n >= usual * 2 && busy.net < 0) add('busy-day', 'warn', `${dayName(busy.date)} had the most trades (${busy.n}, against about ${Math.round(usual)} on other days) and it lost money.`);
   }
 
   const markets = byMarket(rows);
@@ -186,11 +194,11 @@ export function weekTakeaways(rows: CoachTrade[], start: Date, prev: CoachTrade[
     add('big-loss', 'warn', `Your biggest loss (${cash(o.worst.pnl)} on ${o.worst.symbol}) took back ${(Math.abs(o.worst.pnl) / o.avgWin).toFixed(1)} average wins.`);
   }
   const won = rows.filter(t => t.pnl > 0).reduce((a, t) => a + t.pnl, 0);
-  if (o.best && o.wins >= 3 && o.best.pnl >= won * 0.6) add('one-trade', 'info', `One trade (${o.best.symbol}, ${cash(o.best.pnl)}) made ${Math.round((o.best.pnl / won) * 100)}% of the week's winnings.`);
+  if (o.best && o.wins >= 3 && o.best.pnl >= won * 0.6) add('one-trade', 'info', `One trade (${o.best.symbol}, ${cash(o.best.pnl)}) made ${Math.round((o.best.pnl / won) * 100)}% of the ${word}'s winnings.`);
 
   if (o.worstRun >= 3) add('lose-run', 'warn', `You took ${o.worstRun} losses in a row at one point.`);
   if (o.bestRun >= 3) add('win-run', 'good', `You strung ${o.bestRun} wins together at one point.`);
-  if (o.net > 0 && o.dd > o.net) add('dip', 'info', `The week fell ${flat(o.dd)} from its high at one point before finishing up.`);
+  if (o.net > 0 && o.dd > o.net) add('dip', 'info', `The ${word} fell ${flat(o.dd)} from its high at one point before finishing up.`);
   if (o.fees > 0 && won > 0 && o.fees >= won * 0.1) add('fees', 'info', `Fees came to ${flat(o.fees)}, which is ${Math.round((o.fees / won) * 100)}% of what your winners made.`);
   return out;
 }
@@ -227,9 +235,57 @@ export function weekCurve(rows: CoachTrade[], start: Date, until?: Date): CurveP
 /** One plain line on how week A did against week B */
 export function compareHeadline(a: CoachTrade[], b: CoachTrade[], labelB: string): string {
   if (!a.length && !b.length) return 'Neither week has any trades.';
-  if (!a.length) return `No trades this week yet. ${labelB} ended at ${cash(overall(b).net)}.`;
+  if (!a.length) return `No trades here yet. ${labelB} ended at ${cash(overall(b).net)}.`;
   if (!b.length) return `No trades in ${labelB} to compare against.`;
   const diff = overall(a).net - overall(b).net;
   if (Math.abs(diff) < 0.005) return `Level with ${labelB}.`;
   return `${diff > 0 ? 'Ahead of' : 'Behind'} ${labelB} by ${flat(diff)}.`;
+}
+
+/**
+ * What changed between two periods, in at most `max` lines, biggest money effect
+ * first. `a` is the period being read, `b` the one it is set against.
+ */
+export function compareChanges(a: CoachTrade[], b: CoachTrade[], max = 3): Takeaway[] {
+  if (!a.length || !b.length) return [];
+  const oa = overall(a), ob = overall(b);
+  const found: (Takeaway & { weight: number })[] = [];
+  const add = (id: string, tone: Takeaway['tone'], weight: number, text: string) => found.push({ id, tone, weight, text });
+
+  // Markets: the biggest swing each way
+  const ma = new Map(byMarket(a).map(g => [g.label, g])), mb = new Map(byMarket(b).map(g => [g.label, g]));
+  const swings = [...new Set([...ma.keys(), ...mb.keys()])].map(sym => {
+    const x = ma.get(sym), y = mb.get(sym);
+    return { sym, an: x?.n || 0, bn: y?.n || 0, aNet: x?.net || 0, bNet: y?.net || 0, diff: (x?.net || 0) - (y?.net || 0) };
+  }).sort((p, q) => p.diff - q.diff);
+  const say = (w: typeof swings[number]) => {
+    if (!w.bn) return `${w.sym} was new here: ${cash(w.aNet)} from ${nTr(w.an)}.`;
+    if (!w.an) return `You left ${w.sym} alone. Before, it ${w.bNet >= 0 ? 'made' : 'lost'} ${flat(w.bNet)} from ${nTr(w.bn)}.`;
+    const count = w.an === w.bn ? `${nTr(w.an)} both times` : `${nTr(w.an)}, ${w.an > w.bn ? 'up' : 'down'} from ${w.bn}`;
+    return `${w.sym} went from ${cash(w.bNet)} to ${cash(w.aNet)} (${count}).`;
+  };
+  if (swings.length) {
+    const worst = swings[0], best = swings[swings.length - 1];
+    if (worst.diff < -0.005) add(`down-${worst.sym}`, 'warn', Math.abs(worst.diff), say(worst));
+    if (best.diff > 0.005 && best.sym !== worst.sym) add(`up-${best.sym}`, 'good', Math.abs(best.diff), say(best));
+  }
+
+  if (oa.losses && ob.losses && Math.abs(oa.avgLoss - ob.avgLoss) >= ob.avgLoss * 0.25) {
+    const bigger = oa.avgLoss > ob.avgLoss;
+    add('loss-size', bigger ? 'warn' : 'good', Math.abs(oa.avgLoss - ob.avgLoss) * oa.losses, `Losses were ${bigger ? 'bigger' : 'smaller'}: ${flat(oa.avgLoss)} on average against ${flat(ob.avgLoss)}.`);
+  }
+  if (oa.wins && ob.wins && Math.abs(oa.avgWin - ob.avgWin) >= ob.avgWin * 0.25) {
+    const bigger = oa.avgWin > ob.avgWin;
+    add('win-size', bigger ? 'good' : 'warn', Math.abs(oa.avgWin - ob.avgWin) * oa.wins, `Wins were ${bigger ? 'bigger' : 'smaller'}: ${flat(oa.avgWin)} on average against ${flat(ob.avgWin)}.`);
+  }
+  const wr = Math.round(oa.wr) - Math.round(ob.wr);
+  if (Math.abs(wr) >= 10 && oa.n >= 4 && ob.n >= 4) {
+    const typical = (oa.avgWin + oa.avgLoss) / 2 || Math.abs(oa.expectancy);
+    add('win-rate', wr > 0 ? 'good' : 'warn', (Math.abs(wr) / 100) * oa.n * typical, `You won ${Math.round(oa.wr)}% of trades against ${Math.round(ob.wr)}%.`);
+  }
+  const dn = oa.n - ob.n;
+  if (Math.abs(dn) >= 3 && Math.abs(dn) >= ob.n * 0.3) {
+    add('count', 'info', Math.abs(dn * oa.expectancy), `You took ${nTr(oa.n)}, ${Math.abs(dn)} ${dn > 0 ? 'more' : 'fewer'} than before.`);
+  }
+  return found.sort((x, y) => y.weight - x.weight).slice(0, max).map(({ weight: _w, ...t }) => t);
 }

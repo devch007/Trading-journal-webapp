@@ -3,12 +3,13 @@ import { motion } from 'motion/react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { CountUp, EASE, Empty, Rise, money, tone } from './futures/ui';
 import { overall, type CoachTrade } from '../lib/coachContext';
-import { compareHeadline, compareWeeks, dayRows, isSameWeek, shiftWeek, tradedWeeks, tradesInWeek, weekCurve, weekKey, weekLabel, weekStart, type Change, type CurvePoint } from '../lib/weeklyReport';
+import { compareChanges, compareHeadline, compareWeeks, type Change } from '../lib/weeklyReport';
+import { buckets, periodCurve, periodOf, samePeriod, shiftPeriod, tradedPeriods, tradesIn, type Bucket, type CurvePoint, type Period, type PeriodKind } from '../lib/period';
 
 /**
- * Two weeks side by side: the running totals drawn over each other, the days
- * paired up, and six numbers. Week A is the one the report is on; week B is
- * picked here.
+ * Two weeks or two months side by side: the running totals drawn over each
+ * other, the days (or weeks) paired up, and six numbers. Period A is the one the
+ * report is on; period B is picked here.
  */
 
 const A = 'var(--i-violet)';
@@ -25,14 +26,16 @@ function Swatch({ color, dashed }: { color: string; dashed?: boolean }) {
 
 /* ------------------------------------------------------------- the chart */
 
-function Overlay({ a, b, replay, compact }: { a: CurvePoint[]; b: CurvePoint[]; replay: string; compact?: boolean }) {
+function Overlay({ a, b, replay, compact, span }: { a: CurvePoint[]; b: CurvePoint[]; replay: string; compact?: boolean; span: number }) {
   const id = useId().replace(/:/g, '');
   // A phone gets its own, squarer drawing so the lines and labels stay readable
   const W = compact ? 440 : 1000, H = compact ? 280 : 300, L = compact ? 6 : 12, R = compact ? 58 : 70, T = 18, Bm = 30;
   const ys = [...a, ...b].map(p => p.y);
   let lo = Math.min(0, ...ys), hi = Math.max(0, ...ys);
   const pad = (hi - lo || 1) * 0.1; lo -= lo < 0 ? pad : 0; hi += pad;
-  const x = (d: number) => L + (d / 7) * (W - L - R);
+  const x = (d: number) => L + (d / span) * (W - L - R);
+  // A week names its days; a month marks the 1st, 8th, 15th, 22nd and 29th
+  const ticks = span === 7 ? DAYS.map((d, i) => ({ at: i, mid: i + 0.5, label: d })) : [1, 8, 15, 22, 29].map(d => ({ at: d - 1, mid: d - 1, label: String(d) }));
   const y = (v: number) => T + (1 - (v - lo) / (hi - lo)) * (H - T - Bm);
   const line = (pts: CurvePoint[]) => pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.x).toFixed(1)},${y(p.y).toFixed(1)}`).join(' ');
   const area = (pts: CurvePoint[]) => `${line(pts)} L${x(pts[pts.length - 1].x).toFixed(1)},${y(0).toFixed(1)} L${x(0)},${y(0).toFixed(1)} Z`;
@@ -43,19 +46,19 @@ function Overlay({ a, b, replay, compact }: { a: CurvePoint[]; b: CurvePoint[]; 
   const draw = { duration: 1.25, ease: EASE };
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className={`w-full h-auto ${compact ? 'block sm:hidden rp-noprint' : 'hidden sm:block rp-wide-chart'}`} role="img" aria-label="Running total of both weeks, Monday to Sunday">
+    <svg viewBox={`0 0 ${W} ${H}`} className={`w-full h-auto ${compact ? 'block sm:hidden rp-noprint' : 'hidden sm:block rp-wide-chart'}`} role="img" aria-label="Running total of both, drawn over each other">
       <defs>
         <linearGradient id={`g${id}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={A} stopOpacity=".26" /><stop offset="1" stopColor={A} stopOpacity="0" /></linearGradient>
         <clipPath id={`c${id}`}><motion.rect key={replay} x="0" y="0" height={H} initial={{ width: 0 }} animate={{ width: W }} transition={draw} /></clipPath>
       </defs>
 
-      {DAYS.map((d, i) => (
-        <g key={d}>
-          {i > 0 && <line x1={x(i)} x2={x(i)} y1={T} y2={H - Bm} stroke="var(--i-line)" strokeWidth="1" />}
-          <text x={x(i + 0.5)} y={H - 9} textAnchor="middle" fontSize="11" fill="var(--i-tx-3)">{d}</text>
+      {ticks.map(k => (
+        <g key={k.label}>
+          {k.at > 0 && <line x1={x(k.at)} x2={x(k.at)} y1={T} y2={H - Bm} stroke="var(--i-line)" strokeWidth="1" />}
+          <text x={x(k.mid)} y={H - 9} textAnchor={span === 7 ? 'middle' : 'start'} dx={span === 7 ? 0 : 3} fontSize="11" fill="var(--i-tx-3)">{k.label}</text>
         </g>
       ))}
-      <line x1={x(0)} x2={x(7)} y1={y(0)} y2={y(0)} stroke="var(--i-line-2)" strokeWidth="1" />
+      <line x1={x(0)} x2={x(span)} y1={y(0)} y2={y(0)} stroke="var(--i-line-2)" strokeWidth="1" />
 
       <g clipPath={`url(#c${id})`}>
         <path d={area(a)} fill={`url(#g${id})`} />
@@ -78,7 +81,12 @@ function Overlay({ a, b, replay, compact }: { a: CurvePoint[]; b: CurvePoint[]; 
 
 /* --------------------------------------------------------------- the days */
 
-function DayPairs({ a, b, replay }: { a: { n: number; net: number }[]; b: { n: number; net: number }[]; replay: string }) {
+function DayPairs({ a: rawA, b: rawB, replay }: { a: Bucket[]; b: Bucket[]; replay: string }) {
+  // Months can have a different number of weeks: the shorter one is padded with empty weeks
+  const count = Math.max(rawA.length, rawB.length);
+  const names = (rawA.length >= rawB.length ? rawA : rawB).map(x => x.short);
+  const fill = (l: Bucket[]) => Array.from({ length: count }, (_, i) => ({ n: l[i]?.n || 0, net: l[i]?.net || 0 }));
+  const a = fill(rawA), b = fill(rawB);
   const up = Math.max(0, ...a.map(d => d.net), ...b.map(d => d.net));
   const down = Math.max(0, ...a.map(d => -d.net), ...b.map(d => -d.net));
   const total = up + down || 1;
@@ -95,12 +103,12 @@ function DayPairs({ a, b, replay }: { a: { n: number; net: number }[]; b: { n: n
     );
   };
   return (
-    <div className="grid grid-cols-7 gap-1.5 sm:gap-3">
-      {DAYS.map((d, i) => {
+    <div className="grid gap-1.5 sm:gap-3" style={{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }}>
+      {names.map((d, i) => {
         const diff = a[i].net - b[i].net, any = a[i].n > 0 || b[i].n > 0;
         return (
           <div key={d} className="min-w-0 text-center">
-            <div className="relative h-[150px] flex gap-[3px] sm:gap-1.5 justify-center px-[8%] sm:px-[18%]">
+            <div className="relative h-[150px] flex gap-[3px] sm:gap-1.5 justify-center px-[8%] sm:px-[18%] mx-auto max-w-[150px]">
               <i className="absolute inset-x-0 h-px" style={{ top: `${zero}%`, background: 'var(--i-line-2)' }} />
               <Bar v={a[i].net} color={A} i={i} side={0} />
               <Bar v={b[i].net} color={B} soft i={i} side={1} />
@@ -143,28 +151,33 @@ function MetricTile({ m, i, replay }: { m: Metric; i: number; replay: string; ke
 
 /* ------------------------------------------------------------------ whole */
 
-export function WeekCompare({ rows, start, sourceName }: { rows: CoachTrade[]; start: Date; sourceName: string }) {
-  const weeks = useMemo(() => tradedWeeks(rows), [rows]);
-  const pickFor = (s: Date) => weeks.find(w => w.getTime() < weekStart(s).getTime()) || shiftWeek(s, -1);
-  const [other, setOther] = useState(() => pickFor(start));
-  // Week B never equals week A: when A moves on to it, B steps back to the traded week before
-  useEffect(() => { if (isSameWeek(other, start)) setOther(pickFor(start)); }, [start, other, weeks]);
-
+export function WeekCompare({ rows, start, kind, sourceName }: { rows: CoachTrade[]; start: Date; kind: PeriodKind; sourceName: string }) {
   const now = new Date();
-  const aRows = useMemo(() => tradesInWeek(rows, start), [rows, start]);
-  const bRows = useMemo(() => tradesInWeek(rows, other), [rows, other]);
+  const pa = useMemo(() => periodOf(kind, start), [kind, start]);
+  const periods = useMemo(() => tradedPeriods(rows, kind), [rows, kind]);
+  const pickFor = (p: Period) => periods.find(w => w.start.getTime() < p.start.getTime()) || shiftPeriod(p, -1);
+  const [other, setOther] = useState<Period>(() => pickFor(pa));
+  // B is never A, and never the other length: when A moves on to it, or week turns to month, B is picked again
+  useEffect(() => { if (other.kind !== kind || samePeriod(other, pa)) setOther(pickFor(pa)); }, [pa, other, periods]);
+  const pb = other.kind === kind ? other : pickFor(pa);
+  const nowP = periodOf(kind, now);
+
+  const aRows = useMemo(() => tradesIn(rows, pa), [rows, pa]);
+  const bRows = useMemo(() => tradesIn(rows, pb), [rows, pb.key]);
   const oa = useMemo(() => overall(aRows), [aRows]);
   const ob = useMemo(() => overall(bRows), [bRows]);
   const ch = useMemo(() => compareWeeks(oa, ob), [oa, ob]);
-  const curveA = useMemo(() => weekCurve(rows, start, isSameWeek(start, now) ? now : undefined), [rows, start]);
-  const curveB = useMemo(() => weekCurve(rows, other, isSameWeek(other, now) ? now : undefined), [rows, other]);
-  const daysA = useMemo(() => dayRows(aRows, start), [aRows, start]);
-  const daysB = useMemo(() => dayRows(bRows, other), [bRows, other]);
+  const curveA = useMemo(() => periodCurve(rows, pa, samePeriod(pa, nowP) ? now : undefined), [rows, pa]);
+  const curveB = useMemo(() => periodCurve(rows, pb, samePeriod(pb, nowP) ? now : undefined), [rows, pb.key]);
+  const daysA = useMemo(() => buckets(aRows, pa), [aRows, pa]);
+  const daysB = useMemo(() => buckets(bRows, pb), [bRows, pb.key]);
+  const changed = useMemo(() => compareChanges(aRows, bRows), [aRows, bRows]);
 
-  const labelA = weekLabel(start), labelB = weekLabel(other);
-  const replay = `${weekKey(start)}_${weekKey(other)}_${sourceName}`;
-  const move = (n: number) => setOther(o => { let w = shiftWeek(o, n); if (isSameWeek(w, start)) w = shiftWeek(w, n); return w.getTime() > weekStart(now).getTime() ? o : w; });
-  const atEnd = isSameWeek(other, now) || (isSameWeek(shiftWeek(other, 1), start) && isSameWeek(start, now));
+  const labelA = pa.label, labelB = pb.label;
+  const span = Math.max(pa.days, pb.days);
+  const replay = `${pa.key}_${pb.key}_${sourceName}`;
+  const move = (n: number) => setOther(o => { let w = shiftPeriod(o, n); if (samePeriod(w, pa)) w = shiftPeriod(w, n); return w.start.getTime() > nowP.start.getTime() ? o : w; });
+  const atEnd = samePeriod(pb, nowP) || (samePeriod(shiftPeriod(pb, 1), pa) && samePeriod(pa, nowP));
 
   const usd0 = (v: number) => money(v, 0);
   const metrics: Metric[] = [
@@ -185,7 +198,7 @@ export function WeekCompare({ rows, start, sourceName }: { rows: CoachTrade[]; s
     </div>
   );
 
-  if (!rows.length) return <Rise className="ink-card rp-card rp-rise"><Empty title="Nothing to compare yet">Log or import trades in two different weeks and they can be set side by side here.</Empty></Rise>;
+  if (!rows.length) return <Rise className="ink-card rp-card rp-rise"><Empty title="Nothing to compare yet">Log or import trades in two different {kind}s and they can be set side by side here.</Empty></Rise>;
 
   return (
     <>
@@ -198,32 +211,46 @@ export function WeekCompare({ rows, start, sourceName }: { rows: CoachTrade[]; s
 
         <div className="rp-noprint flex flex-wrap items-center gap-2 mt-5 sm:justify-end">
           <span className="text-[12px] ink-t3 mr-1 w-full sm:w-auto">Compare with</span>
-          <button className="ink-btn-ghost !px-0 w-9" onClick={() => move(-1)} aria-label="Compare with an earlier week"><ChevronLeft className="w-4 h-4" /></button>
-          <select className="ink-input !w-auto min-w-0 flex-1 sm:flex-none !py-2 text-[13px]" aria-label="Week to compare with" value={weekKey(other)}
-            onChange={e => { const w = [...weeks, other].find(x => weekKey(x) === e.target.value); if (w) setOther(w); }}>
-            {!weeks.some(w => isSameWeek(w, other)) && <option value={weekKey(other)}>{labelB} · no trades</option>}
-            {weeks.filter(w => !isSameWeek(w, start)).map(w => <option key={weekKey(w)} value={weekKey(w)}>{weekLabel(w)}</option>)}
+          <button className="ink-btn-ghost !px-0 w-9" onClick={() => move(-1)} aria-label={`Compare with an earlier ${kind}`}><ChevronLeft className="w-4 h-4" /></button>
+          <select className="ink-input !w-auto min-w-0 flex-1 sm:flex-none !py-2 text-[13px]" aria-label="Compare with" value={pb.key}
+            onChange={e => { const w = [...periods, pb].find(x => x.key === e.target.value); if (w) setOther(w); }}>
+            {!periods.some(w => samePeriod(w, pb)) && <option value={pb.key}>{labelB} · no trades</option>}
+            {periods.filter(w => !samePeriod(w, pa)).map(w => <option key={w.key} value={w.key}>{w.label}</option>)}
           </select>
-          <button className="ink-btn-ghost !px-0 w-9" onClick={() => move(1)} disabled={atEnd} aria-label="Compare with a later week"><ChevronRight className="w-4 h-4" /></button>
+          <button className="ink-btn-ghost !px-0 w-9" onClick={() => move(1)} disabled={atEnd} aria-label={`Compare with a later ${kind}`}><ChevronRight className="w-4 h-4" /></button>
         </div>
 
-        <motion.p key={replay} className="text-[14px] ink-t2 mt-5" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25, duration: 0.45, ease: EASE }}>
+        <motion.p key={`h-${replay}`} className="text-[14px] ink-t2 mt-5" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25, duration: 0.45, ease: EASE }}>
           {compareHeadline(aRows, bRows, labelB)}
         </motion.p>
 
-        <div className="mt-3 -mx-1"><Overlay a={curveA} b={curveB} replay={replay} /><Overlay a={curveA} b={curveB} replay={replay} compact /></div>
+        <div className="mt-3 -mx-1"><Overlay a={curveA} b={curveB} replay={replay} span={span} /><Overlay a={curveA} b={curveB} replay={replay} span={span} compact /></div>
+        {kind === 'month' && <p className="text-[11.5px] ink-t4 -mt-1">Numbers along the bottom are days of the month.</p>}
+
+        {changed.length > 0 && (
+          <div key={`c-${replay}`} className="mt-5 pt-5 border-t" style={{ borderColor: 'var(--i-line)' }}>
+            <div className="ink-label mb-3">What changed</div>
+            <div className={`grid gap-x-8 gap-y-3 ${changed.length >= 3 ? 'md:grid-cols-3' : changed.length === 2 ? 'md:grid-cols-2' : ''}`}>
+              {changed.map((c, i) => (
+                <motion.div key={c.id} className="ink-note" data-tone={c.tone} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.1 + i * 0.12, duration: 0.45, ease: EASE }}>
+                  <i /><div className="min-w-0 flex-1 text-[13px]" style={{ color: 'var(--i-tx)' }}>{c.text}</div>
+                </motion.div>
+              ))}
+            </div>
+          </div>
+        )}
       </Rise>
 
       <Rise i={1} className="ink-card rp-card rp-rise p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-5">
-          <h3 className="text-[14px]">Day against day</h3>
+          <h3 className="text-[14px]">{kind === 'week' ? 'Day against day' : 'Week against week'}</h3>
           <div className="flex items-center gap-4 text-[12px] ink-t3">
             <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-[3px]" style={{ background: A }} />{labelA}</span>
             <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-[3px]" style={{ background: B, opacity: 0.45 }} />{labelB}</span>
           </div>
         </div>
         <DayPairs a={daysA} b={daysB} replay={replay} />
-        <p className="text-[11.5px] ink-t4 mt-3">The figure under each day is this report's day minus the other week's.</p>
+        <p className="text-[11.5px] ink-t4 mt-3">The figure under each {kind === 'week' ? 'day' : 'week'} is this report's minus the other {kind}'s.</p>
       </Rise>
 
       <Rise i={2} className="rp-rise">

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { overall, type CoachTrade } from './coachContext';
-import { compareWeeks, dayRows, isSameWeek, lastTradedWeek, notesKey, shiftWeek, topTrades, tradesInWeek, weekEnd, weekKey, weekLabel, weekStart, weekHeadline, weekTakeaways, tradedWeeks, weekCurve, compareHeadline } from './weeklyReport';
+import { compareWeeks, dayRows, isSameWeek, lastTradedWeek, notesKey, shiftWeek, topTrades, tradesInWeek, weekEnd, weekKey, weekLabel, weekStart, weekHeadline, weekTakeaways, tradedWeeks, weekCurve, compareHeadline, compareChanges } from './weeklyReport';
 
 let seq = 0;
 const t = (date: string, pnl: number, extra: Partial<CoachTrade> = {}): CoachTrade =>
@@ -168,5 +168,20 @@ describe('comparing weeks', () => {
     expect(compareHeadline(a, b, 'Nov 30 – Dec 6')).toBe('Ahead of Nov 30 – Dec 6 by $40.');
     expect(compareHeadline(b, a, 'last week')).toBe('Behind last week by $40.');
     expect(compareHeadline([], [], 'x')).toBe('Neither week has any trades.');
+  });
+});
+
+describe('compareChanges', () => {
+  const a = [t('2026-12-07T10:00:00', -300, { symbol: 'XAUUSD' }), t('2026-12-07T11:00:00', -200, { symbol: 'XAUUSD' }), t('2026-12-08T10:00:00', -100, { symbol: 'XAUUSD' }), t('2026-12-08T11:00:00', 150, { symbol: 'EURUSD' })];
+  const b = [t('2026-11-30T10:00:00', 100, { symbol: 'XAUUSD' }), t('2026-12-01T10:00:00', 50, { symbol: 'EURUSD' }), t('2026-12-01T11:00:00', -40, { symbol: 'EURUSD' })];
+  it('puts the biggest money change first and stays within the limit', () => {
+    const out = compareChanges(a, b);
+    expect(out.length).toBeLessThanOrEqual(3);
+    expect(out[0]).toEqual({ id: 'down-XAUUSD', tone: 'warn', text: 'XAUUSD went from +$100 to -$600 (3 trades, up from 1).' });
+    expect(out.map(x => x.id)).toContain('loss-size');
+  });
+  it('says nothing when one side has no trades', () => {
+    expect(compareChanges(a, [])).toEqual([]);
+    expect(compareChanges([], b)).toEqual([]);
   });
 });

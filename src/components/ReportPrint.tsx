@@ -9,12 +9,12 @@ import type { Takeaway } from '../lib/weeklyReport';
 const usd = (v: number, digits = 2) => `${v < 0 ? '-' : v > 0 ? '+' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 
 /** Masthead that only shows on paper */
-export function PrintHeader({ name, label, sub }: { name: string; label: string; sub: string }) {
+export function PrintHeader({ name, sub, title = 'Weekly report' }: { name: string; label: string; sub: string; title?: string }) {
   return (
     <div className="rp-printonly rp-mast">
       <div className="flex items-center gap-2.5">
         <Logo size={34} />
-        <div><div className="text-[17px]" style={{ fontWeight: 650, letterSpacing: '-.01em' }}>TradeX</div><div className="ink-label">Weekly report</div></div>
+        <div><div className="text-[17px]" style={{ fontWeight: 650, letterSpacing: '-.01em' }}>TradeX</div><div className="ink-label">{title}</div></div>
       </div>
       <div className="text-right">
         <div className="text-[12.5px]" style={{ fontWeight: 550 }}>{name}</div>
@@ -25,7 +25,7 @@ export function PrintHeader({ name, label, sub }: { name: string; label: string;
 }
 
 /** Running total through the week, one step per trade */
-export function WeekCurve({ rows }: { rows: CoachTrade[] }) {
+export function WeekCurve({ rows, dense }: { rows: CoachTrade[]; dense?: boolean }) {
   const W = 700, H = 170, L = 52, R = 10, T = 12, B = 22;
   let eq = 0;
   const pts = [0, ...rows.map(t => (eq += t.pnl))];
@@ -33,13 +33,18 @@ export function WeekCurve({ rows }: { rows: CoachTrade[] }) {
   const x = (i: number) => L + (i / Math.max(1, pts.length - 1)) * (W - L - R);
   const y = (v: number) => T + (1 - (v - lo) / span) * (H - T - B);
   const marks: { i: number; label: string }[] = [];
-  rows.forEach((t, i) => { if (i === 0 || !isSameDay(t.at, rows[i - 1].at)) marks.push({ i, label: format(t.at, 'EEE') }); });
+  // A month has too many days to name each one: the day number is shown, and only where there is room
+  rows.forEach((t, i) => {
+    if (i !== 0 && isSameDay(t.at, rows[i - 1].at)) return;
+    if (dense && marks.length && x(i) - x(marks[marks.length - 1].i) < 26) return;
+    marks.push({ i, label: format(t.at, dense ? 'd' : 'EEE') });
+  });
   const line = pts.map((v, i) => `${x(i)},${y(v)}`).join(' ');
   const end = pts[pts.length - 1];
   const col = end >= 0 ? 'var(--i-up)' : 'var(--i-down)';
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="block w-full h-auto" role="img" aria-label="Running total through the week">
-      {[hi, lo].filter((v, i, a) => a.indexOf(v) === i && v !== 0).map(v => (
+    <svg viewBox={`0 0 ${W} ${H}`} className="block w-full h-auto" role="img" aria-label="Running total, trade by trade">
+      {[hi, lo].filter((v, i, a) => a.indexOf(v) === i && v !== 0 && Math.abs(y(v) - y(0)) >= 13).map(v => (
         <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--i-line)" strokeWidth="1" strokeDasharray="2 4" /><text x={L - 8} y={y(v) + 3.5} textAnchor="end" fontSize="10" fill="var(--i-tx-3)">{usd(v, 0)}</text></g>
       ))}
       <line x1={L} x2={W - R} y1={y(0)} y2={y(0)} stroke="var(--i-line-2)" strokeWidth="1" />
