@@ -7,6 +7,10 @@
   ],
   "rewrites": [
     {
+      "source": "/u/:handle",
+      "destination": "/api/u?handle=:handle"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
