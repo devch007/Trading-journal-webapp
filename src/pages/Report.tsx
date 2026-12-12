@@ -18,7 +18,7 @@ import { PageHeader, Rise, Seg, Empty, money, tone } from '../components/futures
 import { Card, Nothing, Cols, HBars } from '../components/futures/InsightsView';
 import { normalize, overall, groupBy, byHour, bySession, findInsights, type CoachTrade, type Group } from '../lib/coachContext';
 import { compareWeeks, dayRows, isSameWeek, lastTradedWeek, notesKey, shiftWeek, topTrades, tradesInWeek, weekHeadline, weekLabel, weekStart, weekTakeaways, type Change } from '../lib/weeklyReport';
-import { ReportPrint } from '../components/ReportPrint';
+import { PrintHeader, Takeaways, TradeLog, WeekCurve } from '../components/ReportPrint';
 
 type Source = 'all' | 'cfd' | 'futures';
 const SOURCES = [['all', 'Everything'], ['cfd', 'CFD'], ['futures', 'Futures']] as const;
@@ -101,7 +101,8 @@ export function Report() {
   const setups = useMemo(() => groupBy(rows, t => t.setup), [rows]);
   const tags = useMemo(() => groupBy(rows, t => t.tags), [rows]);
   const mistakes = useMemo(() => groupBy(rows, t => t.mistakes).sort((a, b) => a.net - b.net), [rows]);
-  const insights = useMemo(() => findInsights(rows), [rows]);
+  // "What the week says" already covers the edge, the best and worst day and market, and the biggest loss
+  const insights = useMemo(() => findInsights(rows).filter(n => !['edge', 'best-day', 'worst-day', 'best-sym', 'worst-sym', 'worst'].includes(n.id)), [rows]);
   const earlier = useMemo(() => lastTradedWeek(scoped, start), [scoped, start]);
   const takeaways = useMemo(() => weekTakeaways(rows, start, before), [rows, start, before]);
 
@@ -153,7 +154,7 @@ export function Report() {
           </PageHeader>
         </div>
 
-        <main className="ink-page rp-page rp-noprint space-y-5">
+        <main className="ink-page rp-page space-y-5">
           <div className="rp-noprint flex flex-wrap items-center gap-2.5">
             <div className="flex items-center gap-1.5">
               <button className="ink-btn-ghost !px-0 w-9" onClick={() => setStart(s => shiftWeek(s, -1))} aria-label="Previous week"><ChevronLeft className="w-4 h-4" /></button>
@@ -164,8 +165,10 @@ export function Report() {
             <button className="ink-btn-ghost sm:ml-auto" onClick={askCoach}><Sparkles className="w-3.5 h-3.5" />Ask coach to review this week</button>
           </div>
 
+          <PrintHeader name={name} label={label} sub={SOURCE_NAME[source]} />
+
           <Rise className="rp-rise">
-            <div className="ink-label">Weekly report · {name}</div>
+            <div className="ink-label rp-noprint">Weekly report · {name}</div>
             <h2 className="text-[28px] sm:text-[38px] ink-num mt-2">{label}</h2>
             <p className="text-[13px] ink-t3 mt-2">{rows.length ? `${plural(o.n, 'trade')} over ${plural(days.filter(d => d.n).length, 'day')} · ${SOURCE_NAME[source]}` : SOURCE_NAME[source]}{current ? ' · week in progress' : ''}</p>
           </Rise>
@@ -178,6 +181,8 @@ export function Report() {
               </Empty>
             </Rise>
           ) : (<>
+            <Rise className="rp-rise rp-lead ink-card px-5 py-4 text-[15px]" ><span style={{ fontWeight: 500 }}>{weekHeadline(rows, start)}</span></Rise>
+
             <Rise i={1} className="rp-rise grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 rp-tiles">
               <Tile label="Net P&L" value={money(o.net)} cls={tone(o.net)}><Delta c={changes.net} fmt={d => money(d, 0)} /></Tile>
               <Tile label="Trades" value={String(o.n)}><Delta c={changes.n} fmt={d => num(d, 0)} /></Tile>
@@ -188,6 +193,12 @@ export function Report() {
               <Tile label="Best trade" value={o.best && o.best.pnl > 0 ? money(o.best.pnl) : '–'} cls={o.best && o.best.pnl > 0 ? 'ink-up' : ''}>{o.best && o.best.pnl > 0 && <div className="text-[11px] ink-t3 mt-1 truncate">{o.best.symbol} · {format(o.best.at, 'EEE')}</div>}</Tile>
               <Tile label="Worst trade" value={o.worst && o.worst.pnl < 0 ? money(o.worst.pnl) : '–'} cls={o.worst && o.worst.pnl < 0 ? 'ink-down' : ''}>{o.worst && o.worst.pnl < 0 && <div className="text-[11px] ink-t3 mt-1 truncate">{o.worst.symbol} · {format(o.worst.at, 'EEE')}</div>}</Tile>
             </Rise>
+
+            {takeaways.length > 0 && (
+              <Card i={2} title="What the week says" className="rp-card rp-rise">
+                <Takeaways items={takeaways} />
+              </Card>
+            )}
 
             <Card i={2} title="Day by day" right={<span className={tone(o.net)}>{money(o.net)}</span>} className="rp-card rp-rise">
               <div className="rp-days grid gap-x-2 sm:gap-x-3 items-center ink-label pb-2">
@@ -201,7 +212,7 @@ export function Report() {
                   {/* Bar grows right from the middle for a green day, left for a red one */}
                   <span className="rp-daybar relative h-2 rounded-full order-last col-span-5 mt-2 sm:order-none sm:col-span-1 sm:mt-0" style={{ background: 'var(--i-chip)' }} aria-hidden>
                     <i className="absolute top-0 bottom-0 w-px left-1/2" style={{ background: 'var(--i-line-2)' }} />
-                    {d.net !== 0 && <i className="absolute top-0 bottom-0 rounded-full" style={{ background: d.net > 0 ? 'var(--i-up)' : 'var(--i-down)', width: `${Math.max(1.5, (Math.abs(d.net) / dayMax) * 50)}%`, ...(d.net > 0 ? { left: '50%' } : { right: '50%' }) }} />}
+                    {d.net !== 0 && <i className={`absolute top-0 bottom-0 rounded-full ${d.net < 0 ? 'rp-neg' : ''}`} style={{ background: d.net > 0 ? 'var(--i-up)' : 'var(--i-down)', width: `${Math.max(1.5, (Math.abs(d.net) / dayMax) * 50)}%`, ...(d.net > 0 ? { left: '50%' } : { right: '50%' }) }} />}
                   </span>
                   <span className={`text-right ink-num ${d.n ? tone(d.net) : 'ink-t4'}`}>{d.n ? money(d.net, 0) : '–'}</span>
                   <span className={`text-right ink-num ${tone(d.running)}`}>{money(d.running, 0)}</span>
@@ -209,19 +220,25 @@ export function Report() {
               ))}
             </Card>
 
-            <div className="grid sm:grid-cols-2 gap-5">
+            {rows.length >= 2 && (
+              <Card i={3} title="Running total" right="Trade by trade" className="rp-card rp-rise">
+                <WeekCurve rows={rows} />
+              </Card>
+            )}
+
+            <div className="grid sm:grid-cols-2 gap-5 rp-2col">
               <Card i={3} title="P&L by market" className="rp-card rp-rise">
                 <HBars data={markets.map(bar)} labelW={84} />
               </Card>
               <Card i={3} title="P&L by session" className="rp-card rp-rise">
                 {sessions.length ? <HBars data={sessions.map(bar)} labelW={84} /> : <Nothing>No sessions were tagged this week</Nothing>}
               </Card>
-              <Card i={4} title="P&L by hour" right="Hour of entry" className="rp-card rp-rise sm:col-span-2">
+              <Card i={4} title="P&L by hour" right="Hour of entry" className="rp-card rp-rise rp-wide sm:col-span-2">
                 <Cols data={hours.map(g => ({ label: g.label, value: g.net, tip: `${g.label} · ${plural(g.n, 'trade')}` }))} height={150} values />
               </Card>
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-5">
+            <div className="grid sm:grid-cols-2 gap-5 rp-2col">
               <Card i={5} title="Best trades" className="rp-card rp-rise">
                 {top.best.length ? top.best.map(t => <TradeRow key={t.id} t={t} />) : <Nothing>No winning trades this week</Nothing>}
               </Card>
@@ -231,7 +248,7 @@ export function Report() {
             </div>
 
             {(setups.length > 0 || tags.length > 0 || mistakes.length > 0) && (
-              <div className={`grid gap-5 ${(setups.length > 0 || tags.length > 0) && mistakes.length > 0 ? 'sm:grid-cols-2' : ''}`}>
+              <div className={`grid gap-5 ${(setups.length > 0 || tags.length > 0) && mistakes.length > 0 ? 'sm:grid-cols-2 rp-2col' : ''}`}>
                 {(setups.length > 0 || tags.length > 0) && (
                   <Card i={6} title="Setups and tags" className="rp-card rp-rise">
                     {setups.length > 0 && <><div className="ink-label mb-1">Setups</div><GroupRows rows={setups.slice(0, 6)} /></>}
@@ -246,9 +263,9 @@ export function Report() {
               </div>
             )}
 
-            <Card i={7} title="What stood out" className="rp-card rp-rise">
+            <Card i={7} title="Patterns" className="rp-card rp-rise">
               {insights.length ? (
-                <div className="grid sm:grid-cols-2 gap-x-8 gap-y-3.5">
+                <div className="grid sm:grid-cols-2 rp-cols2 gap-x-8 gap-y-3.5">
                   {insights.slice(0, 8).map(n => (
                     <div key={n.id} className="ink-note" data-tone={n.tone}>
                       <i />
@@ -261,20 +278,21 @@ export function Report() {
                 </div>
               ) : <p className="text-[13px] ink-t3">Too few trades this week to call anything a pattern.</p>}
             </Card>
+            <div className="rp-printonly">
+              <Card i={8} title="Every trade this week" right={plural(rows.length, 'trade')} className="rp-card rp-rise rp-logcard">
+                <TradeLog rows={rows} />
+              </Card>
+            </div>
           </>)}
 
           <Card i={8} title="Notes" right={<span className="rp-noprint">Saved to your account</span>} className={`rp-card rp-rise ${notes.trim() ? '' : 'rp-noprint'}`}>
             <textarea className="ink-input rp-noprint" rows={5} value={notes} onChange={e => saveNotes(e.target.value)} placeholder="What will you keep doing, and what will you change next week?" aria-label="Notes for this week" />
+            {/* A textarea cuts long text off on paper, so the printed copy uses plain text */}
+            <p className="rp-printonly text-[13px] ink-t2 whitespace-pre-wrap break-words">{notes}</p>
           </Card>
 
+          <p className="rp-printonly rp-foot text-[10.5px] ink-t3 text-center">TradeX weekly report · {name} · {label} · {SOURCE_NAME[source]}</p>
         </main>
-
-        {/* What goes on paper: its own black and white sheet */}
-        <div className="rp-printonly">
-          <ReportPrint name={name} label={label} sourceName={SOURCE_NAME[source]} current={current} rows={rows} days={days} changes={changes}
-            headline={weekHeadline(rows, start)} takeaways={takeaways} insights={insights}
-            markets={markets} sessions={sessions} hours={hours} setups={setups} tags={tags} mistakes={mistakes} notes={notes} />
-        </div>
       </div>
     </MotionConfig>
   );
