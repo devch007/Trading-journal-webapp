@@ -5,7 +5,7 @@ import { Plus, UploadCloud, Download, Trash2, Tag, X, Layers, Search, Check, Key
 import { format } from "date-fns";
 import "../styles/ink.css";
 import { ThemeToggle } from "../components/ThemeToggle";
-import { useTrades, type Trade } from "../hooks/useTrades";
+import { useTrades, lacksColumn, type Trade } from "../hooks/useTrades";
 import { useAccountContext } from "../contexts/AccountContext";
 import { TradeModal } from "../components/TradeModal";
 import { ImportTradesModal } from "../components/ImportTradesModal";
@@ -63,7 +63,7 @@ type CsvReview = { file: string; skipped: number; errors: CsvIssue[]; warnings: 
 type ImportNote = { bad: boolean; title: string; lines: string[] };
 
 export function Trades() {
-  const { trades: allTrades, loading, loadError, addTrade, deleteTrades, updateTrades } = useTrades();
+  const { trades: allTrades, loading, loadError, addTrade, deleteTrades, updateTrades, fetchTradeProof } = useTrades();
   const { selectedAccountId, selectedAccount, accounts, setSelectedAccountId } = useAccountContext();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -208,7 +208,7 @@ export function Trades() {
       // Update existing trade — only send safe, updatable fields
       const { id } = tradeData;
       const cleanUpdates: Record<string, any> = {};
-      const allowedFields = ['accountId', 'date', 'symbol', 'action', 'size', 'entry', 'exit', 'pnl', 'result', 'isPositive', 'session', 'confidence', 'duration', 'tags', 'tag', 'strategy'];
+      const allowedFields = ['accountId', 'date', 'symbol', 'action', 'size', 'entry', 'exit', 'pnl', 'result', 'isPositive', 'session', 'confidence', 'duration', 'tags', 'tag', 'strategy', 'commission', 'proof'];
       for (const key of allowedFields) {
         if (tradeData[key] !== undefined) cleanUpdates[key] = tradeData[key];
       }
@@ -232,7 +232,13 @@ export function Trades() {
         session: tradeData.session || "Else",
         confidence: tradeData.confidence || "High",
         strategy: tradeData.strategy || "",
+        ...(tradeData.commission != null ? { commission: tradeData.commission } : {}),
+        ...(tradeData.proof ? { proof: tradeData.proof } : {}),
       });
+    }
+    // An older database has no column for the picture: the trade is saved, the picture is not, and that is said
+    if (tradeData.proof && lacksColumn('proof')) {
+      setImportNote({ bad: true, title: "The trade was saved, but its chart picture was not", lines: ["Your database has no place for chart pictures yet. Run supabase/migrations/20261212_trades_proof.sql in the Supabase SQL editor, then add the picture again."] });
     }
   };
 
@@ -868,6 +874,7 @@ export function Trades() {
           onClose={() => { setIsTradeModalOpen(false); setEditingTrade(null); }}
           onSubmit={handleTradeSubmit}
           trade={editingTrade}
+          fetchProof={fetchTradeProof}
         />
 
         <ImportTradesModal

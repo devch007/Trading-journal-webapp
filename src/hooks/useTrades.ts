@@ -44,6 +44,8 @@ export function missingColumn(error: { message?: string } | null | undefined): s
   const m = (error?.message || '').match(/column (?:\w+\.)?"?(\w+)"? does not exist|Could not find the '(\w+)' column/i);
   return m ? m[1] || m[2] : null;
 }
+/** Whether the database turned out not to have this trades column */
+export const lacksColumn = (name: string) => missing.has(name);
 const selectColumns = () => TRADES_SELECT_COLUMNS.split(', ').filter(c => !missing.has(c)).join(', ');
 const without = <T extends Record<string, any>>(row: T): T => Object.fromEntries(Object.entries(row).filter(([k]) => !missing.has(k))) as T;
 /** Runs a request again without each column the database turns out not to have */

@@ -1,5 +1,7 @@
-import React, { useState, useEffect } from "react";
-import { X } from "lucide-react";
+import React, { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
+import { ImagePlus, Trash2, X } from "lucide-react";
+import { shrinkImage } from "../lib/imageShrink";
 import { format } from "date-fns";
 import { useAccountContext } from "../contexts/AccountContext";
 import { useStrategies } from "../contexts/StrategyContext";
@@ -15,10 +17,35 @@ interface TradeModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (trade: any) => void;
+  /** Loads the chart picture of a saved trade; the trade list leaves it out because it is heavy */
+  fetchProof?: (tradeId: string) => Promise<string | null>;
   trade?: any;
 }
 
-export function TradeModal({ isOpen, onClose, onSubmit, trade }: TradeModalProps) {
+export function TradeModal({ isOpen, onClose, onSubmit, trade, fetchProof }: TradeModalProps) {
+  const [proof, setProof] = useState<string | null>(null);
+  const [proofTouched, setProofTouched] = useState(false);
+  const [proofState, setProofState] = useState<'idle' | 'loading' | 'error'>('idle');
+  const [proofError, setProofError] = useState('');
+  const [zoom, setZoom] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  // The saved picture is fetched when a trade is opened; a newer open wins over a slow older one
+  useEffect(() => {
+    setProof(null); setProofTouched(false); setProofState('idle'); setProofError(''); setZoom(false);
+    if (!isOpen || !trade?.id || !fetchProof) return;
+    let live = true;
+    setProofState('loading');
+    fetchProof(trade.id).then(p => { if (live) { setProof(p || null); setProofState('idle'); } }).catch(() => { if (live) setProofState('idle'); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, trade?.id]);
+
+  const pickChart = async (file?: File | null) => {
+    if (!file) return;
+    try { setProof(await shrinkImage(file)); setProofTouched(true); setProofError(''); }
+    catch (e: any) { setProofError(e?.message || 'That picture could not be used.'); }
+  };
   const { accounts, selectedAccountId } = useAccountContext();
   const [accountId, setAccountId] = useState(selectedAccountId || "");
   const [selectedDate, setSelectedDate] = useState<Date | null>(new Date());
@@ -146,6 +173,7 @@ export function TradeModal({ isOpen, onClose, onSubmit, trade }: TradeModalProps
         tags,
         tag: tags[0] || undefined,
         strategy: strategy || undefined,
+        ...(proofTouched ? { proof } : {}),
       };
       submit(updatedTrade);
     } else {
@@ -167,6 +195,7 @@ export function TradeModal({ isOpen, onClose, onSubmit, trade }: TradeModalProps
         tags,
         tag: tags[0] || "",
         strategy,
+        ...(proof ? { proof } : {}),
       };
       submit(newTrade);
     }
@@ -291,7 +320,32 @@ export function TradeModal({ isOpen, onClose, onSubmit, trade }: TradeModalProps
             </div>
           )}
         </div>
+
+        <Field label="Chart" hint="A screenshot of the entry and exit, kept with the trade">
+          <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={e => { pickChart(e.target.files?.[0]); e.target.value = ''; }} />
+          {proofState === 'loading' ? (
+            <div className="ink-skel h-28 rounded-xl" />
+          ) : proof ? (
+            <div className="relative rounded-xl overflow-hidden" style={{ border: '1px solid var(--i-line)' }}>
+              <img src={proof} alt="Chart of this trade" className="block w-full max-h-56 object-cover cursor-zoom-in" onClick={() => setZoom(true)} />
+              <div className="absolute bottom-2 right-2 flex gap-1.5">
+                <button type="button" className="ink-btn ink-btn-sm" onClick={() => fileRef.current?.click()}>Replace</button>
+                <button type="button" className="ink-btn ink-btn-sm" onClick={() => { setProof(null); setProofTouched(true); }} aria-label="Remove the chart"><Trash2 className="w-3.5 h-3.5" /></button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" onClick={() => fileRef.current?.click()} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); pickChart(e.dataTransfer.files?.[0]); }}
+              className="w-full h-24 rounded-xl flex items-center justify-center gap-2 text-[12.5px] ink-t3 cursor-pointer transition-colors hover:text-[var(--i-tx)]" style={{ border: '1px dashed var(--i-line-2)' }}>
+              <ImagePlus className="w-4 h-4" /> Drop a screenshot here or click to choose one
+            </button>
+          )}
+          {proofError && <div className="text-[12px] ink-down mt-1.5" role="alert">{proofError}</div>}
+        </Field>
       </form>
+      {zoom && proof && createPortal(
+        <div className="fixed inset-0 z-[200] bg-black/90 flex items-center justify-center p-4 sm:p-8 cursor-zoom-out" onClick={() => setZoom(false)} role="dialog" aria-label="Chart, full size">
+          <img src={proof} alt="Chart of this trade, full size" className="max-w-full max-h-full rounded-xl" />
+        </div>, document.body)}
     </Modal>
   );
 }

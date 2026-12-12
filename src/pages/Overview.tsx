@@ -179,7 +179,14 @@ export function Overview() {
           )}
         </AnimatePresence>
 
-        <TradeModal isOpen={logOpen} onClose={() => setLogOpen(false)} onSubmit={async (t: any) => { await addTrade({ accountId: t.accountId, date: t.date, symbol: t.symbol, action: t.action, size: t.size, result: t.result, isPositive: t.isPositive, pnl: t.pnl } as any); }} />
+        <TradeModal isOpen={logOpen} onClose={() => setLogOpen(false)} onSubmit={async (t: any) => {
+          // Everything the window collects is saved, the same as on the trades page
+          await addTrade({
+            accountId: t.accountId, date: t.date, symbol: t.symbol, action: t.action, size: t.size, result: t.result, isPositive: t.isPositive, pnl: t.pnl,
+            entry: t.entry || "", exit: t.exit || "", duration: t.duration || "", tag: t.tag || "", tags: t.tags || [], session: t.session || "Else", confidence: t.confidence || "High", strategy: t.strategy || "",
+            ...(t.commission != null ? { commission: t.commission } : {}), ...(t.proof ? { proof: t.proof } : {}),
+          } as any);
+        }} />
 
         <main className="flex-1 w-full max-w-[1240px] mx-auto px-4 sm:px-8 py-6 sm:py-8 space-y-5">
           <AnimatePresence>
