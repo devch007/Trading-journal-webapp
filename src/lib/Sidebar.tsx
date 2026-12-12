@@ -14,7 +14,7 @@ const SECTIONS = [
     { title: "CFD Trades", icon: TrendingUp, href: "/trades", shortcut: "2" },
     { title: "Futures Journal", icon: CandlestickChart, href: "/futures", shortcut: "0" },
     { title: "Calendar", icon: CalendarDays, href: "/calendar", shortcut: "6" },
-    { title: "Screenshots", icon: Images, href: "/screenshots", shortcut: "" },
+    { title: "Chart Room", icon: Images, href: "/charts", shortcut: "" },
     { title: "Coach", icon: Sparkles, href: "/ai-engine", shortcut: "3" },
   ] },
   { title: "Plan", items: [

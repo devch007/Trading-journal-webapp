@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountOptions, buildShots, filterShots, shotPrompt } from './screenshots';
+import { accountOptions, buildShots, filterShots, monthOptions, shotPrompt } from './screenshots';
 import { parseCoachImage, withImage } from '../../api/lib/coachImage';
 
 const cfd: any[] = [
@@ -28,6 +28,13 @@ describe('screenshots', () => {
   it('filters by market and result', () => {
     expect(filterShots(shots, { market: 'cfd', account: 'all', outcome: 'loss' }).map(s => s.id)).toEqual(['c-2']);
     expect(filterShots(shots, { market: 'futures', account: 'all', outcome: 'win' }).map(s => s.id)).toEqual(['f-1']);
+  });
+
+  it('lists months with charts and filters by one', () => {
+    const older = buildShots({ ...d, cfd: [...cfd, { id: '9', accountId: 'a', date: '2026-11-20T10:00:00Z', symbol: 'EURUSD', action: 'BUY', pnl: 5, createdAt: '2026-11-20T10:00:00Z' }] }, { cfd: new Set(['1', '9']), fut: new Set(['1']) });
+    expect(monthOptions(older, 'all')).toEqual([{ value: '2026-12', label: 'December 2026', n: 2 }, { value: '2026-11', label: 'November 2026', n: 1 }]);
+    expect(monthOptions(older, 'futures').map(m => m.value)).toEqual(['2026-12']);
+    expect(filterShots(older, { market: 'all', account: 'all', outcome: 'all', month: '2026-11' }).map(s => s.id)).toEqual(['c-9']);
   });
 
   it('tells the coach about the trade, and when there is no picture', () => {

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MotionConfig, motion } from 'motion/react';
-import { ImageOff, Sparkles } from 'lucide-react';
+import { ImageOff, Sparkles, Trash2 } from 'lucide-react';
 import { format } from 'date-fns';
 import '../styles/ink.css';
 import { ThemeToggle } from '../components/ThemeToggle';
@@ -10,15 +10,15 @@ import { useFuturesAccounts } from '../hooks/useFuturesAccounts';
 import { useAccountContext } from '../contexts/AccountContext';
 import { useAuth } from '../contexts/AuthContext';
 import { loadProof, useProofIndex } from '../hooks/useScreenshots';
-import { EASE, Empty, PageHeader, Seg, SideChip, money } from '../components/futures/ui';
+import { EASE, Empty, Modal, PageHeader, Seg, SideChip, money } from '../components/futures/ui';
 import { ShotViewer } from '../components/ShotViewer';
-import { accountOptions, buildShots, filterShots, type Market, type Outcome, type Shot } from '../lib/screenshots';
+import { accountOptions, buildShots, filterShots, monthOptions, type Market, type Outcome, type Shot } from '../lib/screenshots';
 
 const PAGE = 12;
 const signedMoney = (v: number) => money(v);
 
 /** One chart in the grid. The picture is fetched when the card first comes near the screen. */
-function ShotCard({ shot, i, onOpen, onAsk }: { shot: Shot; i: number; onOpen: () => void; onAsk: () => void }) {
+function ShotCard({ shot, i, onOpen, onAsk, onRemove }: { shot: Shot; i: number; onOpen: () => void; onAsk: () => void; onRemove: () => void }) {
   const [src, setSrc] = useState<string | null | undefined>(undefined);
   const el = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -45,13 +45,16 @@ function ShotCard({ shot, i, onOpen, onAsk }: { shot: Shot; i: number; onOpen: (
           <div className="flex items-center gap-2"><span className="text-[14px] truncate" style={{ color: 'var(--i-tx)', fontWeight: 500 }}>{shot.symbol}</span><SideChip direction={shot.long ? 'LONG' : 'SHORT'} /></div>
           <div className="text-[11.5px] ink-t3 mt-1 truncate">{format(shot.at, 'd MMM yyyy')} · {shot.account || 'No account'}</div>
         </div>
-        <button className="ink-btn-ghost ink-btn-sm shrink-0" onClick={onAsk}><Sparkles className="w-3 h-3" style={{ color: 'var(--i-violet)' }} /> Ask coach</button>
+        <div className="flex items-center gap-1 shrink-0">
+          <button className="ink-icon-btn" onClick={onRemove} aria-label={`Remove the chart from the ${shot.symbol} trade`} title="Remove chart"><Trash2 className="w-3.5 h-3.5" /></button>
+          <button className="ink-btn-ghost ink-btn-sm" onClick={onAsk}><Sparkles className="w-3 h-3" style={{ color: 'var(--i-violet)' }} /> Ask coach</button>
+        </div>
       </div>
     </motion.div>
   );
 }
 
-/** Every chart picture saved with a trade, in one place */
+/** Chart Room: every chart picture saved with a trade, in one place */
 export function Screenshots() {
   const { user, userProfile } = useAuth() as any;
   const { trades: cfd, loading: cfdLoading } = useTrades();
@@ -65,6 +68,9 @@ export function Screenshots() {
   const [market, setMarket] = useState<Market>('all');
   const [account, setAccount] = useState('all');
   const [outcome, setOutcome] = useState<Outcome>('all');
+  const [month, setMonth] = useState('all');
+  const [removing, setRemoving] = useState<Shot | null>(null);
+  const [removeState, setRemoveState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const [more, setMore] = useState(PAGE);
   const [open, setOpen] = useState<{ i: number; ask: boolean } | null>(null);
 
@@ -72,8 +78,21 @@ export function Screenshots() {
   const accounts = useMemo(() => accountOptions(all, market), [all, market]);
   // An account picked under one market does not carry over to the other
   useEffect(() => { if (account !== 'all' && !accounts.some(a => a.value === account)) setAccount('all'); }, [accounts, account]);
-  const shown = useMemo(() => filterShots(all, { market, account, outcome }), [all, market, account, outcome]);
-  useEffect(() => { setMore(PAGE); }, [market, account, outcome]);
+  const months = useMemo(() => monthOptions(all, market), [all, market]);
+  useEffect(() => { if (month !== 'all' && !months.some(m => m.value === month)) setMonth('all'); }, [months, month]);
+  const shown = useMemo(() => filterShots(all, { market, account, outcome, month }), [all, market, account, outcome, month]);
+  useEffect(() => { setMore(PAGE); }, [market, account, outcome, month]);
+  // After a chart is removed the open window moves to the next one, or closes when none are left
+  useEffect(() => { if (open && open.i >= shown.length) setOpen(shown.length ? { i: shown.length - 1, ask: false } : null); }, [shown.length, open]);
+
+  const askRemove = (s: Shot) => { setRemoveState({ busy: false, error: null }); setRemoving(s); };
+  const confirmRemove = async () => {
+    if (!removing || removeState.busy) return;
+    setRemoveState({ busy: true, error: null });
+    const error = await index.remove(removing.src, removing.rawId);
+    setRemoveState({ busy: false, error });
+    if (!error) setRemoving(null);
+  };
 
   const net = shown.reduce((s, t) => s + t.pnl, 0);
   const wins = shown.filter(t => t.pnl > 0).length;
@@ -83,7 +102,7 @@ export function Screenshots() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="ink flex flex-col min-h-full -mb-16 pb-16">
-        <PageHeader title="Screenshots" sub="Every chart you saved with a trade">
+        <PageHeader title="Chart Room" sub="Every chart you saved with a trade">
           <div className="hidden md:block"><ThemeToggle /></div>
         </PageHeader>
 
@@ -93,6 +112,10 @@ export function Screenshots() {
             <select className="ink-input" style={{ width: 'auto', minWidth: 170, maxWidth: 260, height: 36, paddingTop: 0, paddingBottom: 0 }} value={account} onChange={e => setAccount(e.target.value)} aria-label="Account">
               <option value="all">All accounts</option>
               {accounts.map(a => <option key={a.value} value={a.value}>{a.label} ({a.n})</option>)}
+            </select>
+            <select className="ink-input" style={{ width: 'auto', minWidth: 150, maxWidth: 220, height: 36, paddingTop: 0, paddingBottom: 0 }} value={month} onChange={e => setMonth(e.target.value)} aria-label="Month">
+              <option value="all">All months</option>
+              {months.map(m => <option key={m.value} value={m.value}>{m.label} ({m.n})</option>)}
             </select>
             <Seg<Outcome> value={outcome} onChange={setOutcome} options={[['all', 'All'], ['win', 'Wins'], ['loss', 'Losses']]} />
             {shown.length > 0 && (
@@ -108,20 +131,27 @@ export function Screenshots() {
           {loading && all.length === 0 ? (
             <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">{[0, 1, 2, 3, 4, 5].map(k => <div key={k} className="ink-card overflow-hidden"><div className="ink-skel aspect-[16/10]" style={{ borderRadius: 0 }} /><div className="p-4"><div className="ink-skel h-3.5 w-24" /><div className="ink-skel h-3 w-36 mt-2" /></div></div>)}</div>
           ) : all.length === 0 ? (
-            <div className="ink-card"><Empty title="No screenshots yet">Open a trade and add a picture of its chart. Every chart you save shows up here, with the trade's result next to it.</Empty></div>
+            <div className="ink-card"><Empty title="No charts yet">Open a trade and add a picture of its chart. Every chart you save shows up here, with the trade's result next to it.</Empty></div>
           ) : shown.length === 0 ? (
-            <div className="ink-card"><Empty title="Nothing matches these filters" action={<button className="ink-btn-ghost" onClick={() => { setMarket('all'); setAccount('all'); setOutcome('all'); }}>Clear filters</button>}>Try another market, account or result.</Empty></div>
+            <div className="ink-card"><Empty title="Nothing matches these filters" action={<button className="ink-btn-ghost" onClick={() => { setMarket('all'); setAccount('all'); setOutcome('all'); setMonth('all'); }}>Clear filters</button>}>Try another market, account, month or result.</Empty></div>
           ) : (
             <>
               <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                {shown.slice(0, more).map((s, i) => <ShotCard key={s.id} shot={s} i={i} onOpen={() => setOpen({ i, ask: false })} onAsk={() => setOpen({ i, ask: true })} />)}
+                {shown.slice(0, more).map((s, i) => <ShotCard key={s.id} shot={s} i={i} onOpen={() => setOpen({ i, ask: false })} onAsk={() => setOpen({ i, ask: true })} onRemove={() => askRemove(s)} />)}
               </div>
               {shown.length > more && <div className="flex justify-center pt-1"><button className="ink-btn-ghost" onClick={() => setMore(m => m + PAGE)}>Show {Math.min(PAGE, shown.length - more)} more</button></div>}
             </>
           )}
         </main>
 
-        {open && <ShotViewer shots={shown} index={open.i} ask={open.ask} data={data} onIndex={i => setOpen({ i, ask: false })} onClose={() => setOpen(null)} />}
+        {open && <ShotViewer shots={shown} index={open.i} ask={open.ask} data={data} onIndex={i => setOpen({ i, ask: false })} onClose={() => setOpen(null)} onRemove={askRemove} paused={!!removing} />}
+
+        <Modal open={!!removing} onClose={() => { if (!removeState.busy) setRemoving(null); }} title="Remove this chart?" width={420}
+          sub={removing ? `${removing.symbol} · ${format(removing.at, 'd MMM yyyy')} · ${money(removing.pnl)}` : undefined}
+          footer={<><button className="ink-btn-ghost" onClick={() => setRemoving(null)} disabled={removeState.busy}>Keep it</button><button className="ink-btn" style={{ background: 'var(--i-down)', color: '#fff' }} onClick={confirmRemove} disabled={removeState.busy}><Trash2 className="w-3.5 h-3.5" /> {removeState.busy ? 'Removing…' : 'Remove chart'}</button></>}>
+          <p className="text-[13px] ink-t2 leading-relaxed">Only the picture is deleted. The trade and its numbers stay in your journal. This cannot be undone.</p>
+          {removeState.error && <div className="ink-note mt-3" data-tone="warn"><i />The chart was not removed: {removeState.error}</div>}
+        </Modal>
       </div>
     </MotionConfig>
   );

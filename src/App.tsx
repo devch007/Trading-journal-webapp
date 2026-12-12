@@ -88,7 +88,8 @@ export default function App() {
                     <Route path="calendar" element={<Calendar />} />
                     <Route path="rules" element={<Rules />} />
                     <Route path="report" element={<Report />} />
-                    <Route path="screenshots" element={<Screenshots />} />
+                    <Route path="charts" element={<Screenshots />} />
+                    <Route path="screenshots" element={<Navigate to="/charts" replace />} />
                     <Route path="settings" element={<Settings />} />
                     <Route path="profile" element={<Profile />} />
                     <Route path="public-profile" element={<PublicProfileEditor />} />

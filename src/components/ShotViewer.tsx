@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowUp, ChevronLeft, ChevronRight, ImageOff, RotateCcw, Sparkles, X } from 'lucide-react';
+import { ArrowUp, ChevronLeft, ChevronRight, ImageOff, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
 import { format } from 'date-fns';
 import { EASE, SideChip, money } from './futures/ui';
 import { Answer, Md, Orb } from './coach/CoachChat';
@@ -18,7 +18,7 @@ const Fact = ({ label, children }: { label: string; children: React.ReactNode })
  * One chart, full size, with its trade beside it and the coach underneath.
  * `ask` starts a review as soon as the window opens (the card's "Ask coach" button).
  */
-export function ShotViewer({ shots, index, onIndex, onClose, data, ask }: { shots: Shot[]; index: number; onIndex: (i: number) => void; onClose: () => void; data: CoachData; ask?: boolean }) {
+export function ShotViewer({ shots, index, onIndex, onClose, data, ask, onRemove, paused }: { shots: Shot[]; index: number; onIndex: (i: number) => void; onClose: () => void; data: CoachData; ask?: boolean; onRemove?: (s: Shot) => void; paused?: boolean }) {
   const shot = shots[index] || null;
   const [src, setSrc] = useState<string | null | undefined>(undefined);
   const [text, setText] = useState('');
@@ -43,6 +43,7 @@ export function ShotViewer({ shots, index, onIndex, onClose, data, ask }: { shot
   const go = useCallback((d: number) => { const n = index + d; if (n >= 0 && n < shots.length) onIndex(n); }, [index, shots.length, onIndex]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      if (paused) return; // a question on top of this window owns the keyboard
       if (e.key === 'Escape') onClose();
       const typing = (e.target as HTMLElement)?.tagName === 'TEXTAREA';
       if (!typing && e.key === 'ArrowLeft') go(-1);
@@ -51,7 +52,7 @@ export function ShotViewer({ shots, index, onIndex, onClose, data, ask }: { shot
     window.addEventListener('keydown', k);
     const was = document.body.style.overflow; document.body.style.overflow = 'hidden';
     return () => { window.removeEventListener('keydown', k); document.body.style.overflow = was; };
-  }, [go, onClose]);
+  }, [go, onClose, paused]);
 
   const tail = messages[messages.length - 1];
   useEffect(() => { if (messages.length) end.current?.scrollIntoView({ block: 'end' }); }, [messages.length, busy, tail?.content.length]);
@@ -69,7 +70,7 @@ export function ShotViewer({ shots, index, onIndex, onClose, data, ask }: { shot
   ] as [string, React.ReactNode][]).filter(f => f[1] != null && f[1] !== '');
 
   return createPortal(
-    <div className="ink fixed inset-0 z-[80]" style={{ background: 'transparent' }}>
+    <div className="ink fixed inset-0 z-[60]" style={{ background: 'transparent' }}>
       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="absolute inset-0" style={{ background: 'rgb(6 6 10 / .82)', backdropFilter: 'blur(10px)' }} onClick={onClose} />
       <motion.div role="dialog" aria-modal="true" aria-label={`Chart for ${shot.symbol}`} initial={{ opacity: 0, scale: 0.975, y: 14 }} animate={{ opacity: 1, scale: 1, y: 0 }} transition={{ duration: 0.34, ease: EASE }}
         className="absolute inset-0 sm:inset-4 lg:inset-6 flex flex-col lg:flex-row overflow-hidden sm:rounded-[20px] border" style={{ background: 'var(--i-overlay)', borderColor: 'var(--i-line-2)', boxShadow: '0 30px 100px rgb(0 0 0 / .5)' }}>
@@ -97,7 +98,10 @@ export function ShotViewer({ shots, index, onIndex, onClose, data, ask }: { shot
               </div>
               <div className={`text-[26px] tabular-nums mt-1 ${shot.pnl > 0 ? 'ink-up' : shot.pnl < 0 ? 'ink-down' : ''}`} style={{ fontWeight: 600, letterSpacing: '-0.03em' }}>{money(shot.pnl)}</div>
             </div>
-            <button className="ink-icon-btn shrink-0 -mr-1.5" onClick={onClose} aria-label="Close"><X className="w-4 h-4" /></button>
+            <div className="flex items-center shrink-0 -mr-1.5">
+              {onRemove && <button className="ink-icon-btn" onClick={() => onRemove(shot)} aria-label="Remove this chart" title="Remove chart"><Trash2 className="w-4 h-4" /></button>}
+              <button className="ink-icon-btn" onClick={onClose} aria-label="Close"><X className="w-4 h-4" /></button>
+            </div>
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto ink-scroll px-5 pb-3">

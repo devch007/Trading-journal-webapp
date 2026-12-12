@@ -1,12 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { fetchAllRows } from '../lib/fetchAll';
 import { useAuth } from '../contexts/AuthContext';
 
 const TABLE = { cfd: 'trades', futures: 'futures_trades' } as const;
-type Src = keyof typeof TABLE;
+export type Src = keyof typeof TABLE;
 
-export interface ProofIndex { cfd: Set<string>; fut: Set<string>; loading: boolean; error: string | null; cfdUnavailable: boolean }
+export interface ProofIndex {
+  cfd: Set<string>; fut: Set<string>; loading: boolean; error: string | null; cfdUnavailable: boolean;
+  /** Deletes the chart picture from a trade. The trade itself stays. Resolves with an error message, or null when done. */
+  remove: (src: Src, id: string) => Promise<string | null>;
+}
 
 async function idsWithProof(src: Src, uid: string) {
   return fetchAllRows<{ id: string }>((from, to) => supabase.from(TABLE[src]).select('id').eq('userId', uid).not('proof', 'is', null).order('id', { ascending: true }).range(from, to) as any);
@@ -16,7 +20,7 @@ async function idsWithProof(src: Src, uid: string) {
 export function useProofIndex(): ProofIndex {
   const { user } = useAuth() as any;
   const uid: string | undefined = user?.id;
-  const [state, setState] = useState<ProofIndex>({ cfd: new Set(), fut: new Set(), loading: true, error: null, cfdUnavailable: false });
+  const [state, setState] = useState<Omit<ProofIndex, 'remove'>>({ cfd: new Set(), fut: new Set(), loading: true, error: null, cfdUnavailable: false });
 
   useEffect(() => {
     if (!uid) { setState(s => ({ ...s, loading: false })); return; }
@@ -34,7 +38,19 @@ export function useProofIndex(): ProofIndex {
     return () => { live = false; };
   }, [uid]);
 
-  return state;
+  const remove = useCallback(async (src: Src, id: string) => {
+    if (!uid) return 'Sign in again to remove this chart.';
+    const { error } = await supabase.from(TABLE[src]).update({ proof: null }).eq('id', id).eq('userId', uid);
+    if (error) return error.message || 'The chart could not be removed.';
+    pictures.delete(`${src}:${id}`);
+    setState(s => {
+      const next = new Set(src === 'cfd' ? s.cfd : s.fut); next.delete(id);
+      return src === 'cfd' ? { ...s, cfd: next } : { ...s, fut: next };
+    });
+    return null;
+  }, [uid]);
+
+  return { ...state, remove };
 }
 
 /* Pictures are fetched a few at a time and kept for the visit */

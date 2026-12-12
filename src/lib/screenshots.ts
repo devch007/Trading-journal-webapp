@@ -37,9 +37,22 @@ export function accountOptions(shots: Shot[], market: Market): AccountOption[] {
   return [...by.values()].sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));
 }
 
-export function filterShots(shots: Shot[], f: { market: Market; account: string; outcome: Outcome }): Shot[] {
+/** The months that have charts, newest first. Values are yyyy-MM. */
+export function monthOptions(shots: Shot[], market: Market): AccountOption[] {
+  const by = new Map<string, AccountOption>();
+  for (const s of shots) {
+    if (market !== 'all' && s.src !== market) continue;
+    const value = format(s.at, 'yyyy-MM');
+    const o = by.get(value) || { value, label: format(s.at, 'MMMM yyyy'), n: 0 };
+    o.n++; by.set(value, o);
+  }
+  return [...by.values()].sort((a, b) => b.value.localeCompare(a.value));
+}
+
+export function filterShots(shots: Shot[], f: { market: Market; account: string; outcome: Outcome; month?: string }): Shot[] {
   return shots.filter(s =>
     (f.market === 'all' || s.src === f.market)
+    && (!f.month || f.month === 'all' || format(s.at, 'yyyy-MM') === f.month)
     && (f.account === 'all' || `${s.src}:${s.accountId}` === f.account)
     && (f.outcome === 'all' || (f.outcome === 'win' ? s.pnl > 0 : s.pnl < 0)));
 }

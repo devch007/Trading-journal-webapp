@@ -57,7 +57,7 @@ const PAGE_ITEMS: SearchResult[] = [
   { id: "ai-engine", title: "Coach", subtitle: "Ask about your trades and patterns", icon: Sparkles, path: "/ai-engine", category: "PAGES" },
   { id: "calendar", title: "Calendar", subtitle: "Every day of the month, green or red", icon: Clock, path: "/calendar", category: "PAGES" },
   { id: "rules", title: "Rules", subtitle: "Your trading rules and what breaking them cost", icon: Zap, path: "/rules", category: "PAGES" },
-  { id: "screenshots", title: "Screenshots", subtitle: "Every chart you saved, with the coach on hand", icon: Activity, path: "/screenshots", category: "PAGES" },
+  { id: "screenshots", title: "Chart Room", subtitle: "Every chart screenshot you saved, with the coach on hand", icon: Activity, path: "/charts", category: "PAGES" },
   { id: "report", title: "Weekly report", subtitle: "The week in one page, ready to print", icon: BarChart3, path: "/report", category: "PAGES" },
   { id: "goals", title: "Goals", subtitle: "Daily, weekly and monthly targets", icon: Crosshair, path: "/goals", category: "PAGES" },
   { id: "accounts", title: "Accounts", subtitle: "Capital, broker accounts and rules", icon: Wallet, path: "/accounts", category: "PAGES" },
