@@ -12,12 +12,14 @@ interface Props {
   onClose: () => void;
   existing: FuturesTrade[];
   onImport: (trades: Omit<FuturesTrade, 'id' | 'createdAt' | 'userId'>[]) => Promise<void>;
+  /** Offered after an import: add chart pictures to the trades added since `since` (ms) */
+  onAddCharts?: (since: number) => void;
   /** Fee schedule remembered for this journal */
   feePlan?: FeePlan | null;
   onFeePlanChange?: (plan: FeePlan) => void;
 }
 
-export function FuturesImportModal({ isOpen, onClose, existing, onImport, feePlan, onFeePlanChange }: Props) {
+export function FuturesImportModal({ isOpen, onClose, existing, onImport, feePlan, onFeePlanChange, onAddCharts }: Props) {
   const [plan, setPlanState] = useState<FeePlan>(feePlan || 'none');
   React.useEffect(() => { if (feePlan) setPlanState(feePlan); }, [feePlan]);
   const setPlan = (p: FeePlan) => { setPlanState(p); onFeePlanChange?.(p); };
@@ -32,6 +34,8 @@ export function FuturesImportModal({ isOpen, onClose, existing, onImport, feePla
   const [busy, setBusy] = useState<'parsing' | 'vision' | 'importing' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<number | null>(null);
+  // When the last import started, so its trades can be found again for their charts
+  const began = useRef(0);
   const [lastTags, setLastTags] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -107,6 +111,7 @@ export function FuturesImportModal({ isOpen, onClose, existing, onImport, feePla
   const handleImport = async () => {
     if (chosen.length === 0) return;
     setBusy('importing'); setError(null);
+    began.current = Date.now();
     const pending = clean(tagDraft);
     setLastTags([...new Set([...allTags, ...pending, ...chosen.flatMap(r => rowTags[r.importKey] || [])])]); // a tag typed but not yet confirmed still counts
     try { await onImport(chosen.map(r => { const tags = withTags(r); pending.forEach(x => { if (!tags.some(y => y.toLowerCase() === x.toLowerCase())) tags.push(x); }); return { ...stripImportMeta(r), tags }; })); setDone(chosen.length); }
@@ -166,7 +171,7 @@ export function FuturesImportModal({ isOpen, onClose, existing, onImport, feePla
                   <p className="text-[13px] ink-t3 mt-1.5">{lastTags.length ? <>Tagged {lastTags.join(", ")}. See how they perform in the Tags tab.</> : "Open any trade to add its setup, mistakes and notes."}</p>
                   <div className="flex items-center justify-center gap-2 mt-5">
                     <button onClick={reset} className="ink-btn-ghost">Import another</button>
-                    <button onClick={close} className="ink-btn">Done</button>
+                    {onAddCharts ? <><button onClick={close} className="ink-btn-ghost">Done</button><button onClick={() => { const from = began.current; close(); onAddCharts(from); }} className="ink-btn">Add their charts</button></> : <button onClick={close} className="ink-btn">Done</button>}
                   </div>
                 </motion.div>
               )}

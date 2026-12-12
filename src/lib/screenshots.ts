@@ -9,17 +9,47 @@ export interface Shot extends CoachTrade {
   /** The trade's own id in its table */
   rawId: string;
   accountId: string;
+  /** When the trade was added to the journal (ms) */
+  addedAt: number;
+}
+
+function rows(d: Pick<CoachData, 'cfd' | 'fut' | 'cfdAccounts' | 'futAccounts'>): Shot[] {
+  const raw = new Map<string, { accountId: string; createdAt: number }>();
+  d.cfd.forEach(t => raw.set(`c-${t.id}`, { accountId: t.accountId || '', createdAt: Date.parse(t.createdAt) || 0 }));
+  d.fut.forEach(t => raw.set(`f-${t.id}`, { accountId: t.accountId || '', createdAt: Date.parse(t.createdAt) || 0 }));
+  return normalize(d).map(t => ({ ...t, rawId: t.id.slice(2), accountId: raw.get(t.id)?.accountId || '', addedAt: raw.get(t.id)?.createdAt || 0 }));
 }
 
 /** Trades with a chart picture, newest first. `withProof` holds the ids of the trades that have one. */
 export function buildShots(d: Pick<CoachData, 'cfd' | 'fut' | 'cfdAccounts' | 'futAccounts'>, withProof: { cfd: ReadonlySet<string>; fut: ReadonlySet<string> }): Shot[] {
-  const account = new Map<string, string>();
-  d.cfd.forEach(t => account.set(`c-${t.id}`, t.accountId || ''));
-  d.fut.forEach(t => account.set(`f-${t.id}`, t.accountId || ''));
-  return normalize(d)
-    .map(t => ({ ...t, rawId: t.id.slice(2), accountId: account.get(t.id) || '' }))
-    .filter(t => (t.src === 'cfd' ? withProof.cfd : withProof.fut).has(t.rawId))
-    .reverse();
+  return rows(d).filter(t => (t.src === 'cfd' ? withProof.cfd : withProof.fut).has(t.rawId)).reverse();
+}
+
+/** Trades that have no chart picture yet, oldest first: the order a trader took the screenshots in */
+export function withoutChart(d: Pick<CoachData, 'cfd' | 'fut' | 'cfdAccounts' | 'futAccounts'>, withProof: { cfd: ReadonlySet<string>; fut: ReadonlySet<string> }): Shot[] {
+  return rows(d).filter(t => !(t.src === 'cfd' ? withProof.cfd : withProof.fut).has(t.rawId));
+}
+
+/** The days that still have trades without a chart, newest first. Values are yyyy-MM-dd. */
+export function dayOptions(list: Shot[]): AccountOption[] {
+  const by = new Map<string, AccountOption>();
+  for (const s of list) {
+    const value = format(s.at, 'yyyy-MM-dd');
+    const o = by.get(value) || { value, label: format(s.at, 'EEE d MMM yyyy'), n: 0 };
+    o.n++; by.set(value, o);
+  }
+  return [...by.values()].sort((a, b) => b.value.localeCompare(a.value));
+}
+
+/** Screenshots in the order they were taken: by the file's time, then by name (capture tools number their files) */
+export function orderFiles<T extends { name: string; lastModified: number }>(files: T[]): T[] {
+  return [...files].sort((a, b) => (a.lastModified - b.lastModified) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+}
+
+/** Which trades receive `n` new pictures: the empty ones, top to bottom. `left` is how many pictures had no trade to go to. */
+export function fillSlots(ids: string[], filled: ReadonlySet<string>, n: number): { ids: string[]; left: number } {
+  const empty = ids.filter(id => !filled.has(id));
+  return { ids: empty.slice(0, n), left: Math.max(0, n - empty.length) };
 }
 
 export interface AccountOption { value: string; label: string; n: number }

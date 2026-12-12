@@ -4,6 +4,7 @@ import { Plus, ChevronLeft, ChevronRight, Menu, UploadCloud, Check, Database, Sp
 import { ShareTradeModal } from "../components/ShareTradeModal";
 import { dayRecap, type ShareTrade } from "../lib/shareCard";
 import { format, eachDayOfInterval, isSameDay, addDays, subDays, startOfWeek, endOfWeek } from "date-fns";
+import { useNavigate } from "react-router-dom";
 import "../styles/ink.css";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { useFuturesTrades } from "../hooks/useFuturesTrades";
@@ -37,6 +38,7 @@ const DAY_CHART_H = 190;
 const MOODS = ['😎', '🧘', '🎯', '🤔', '😤', '😰'];
 
 export function Futures() {
+  const navigate = useNavigate();
   const { trades: allTrades, dailyJournals, loading, error, addTrade, addTrades, updateTrades, deleteTrades, fetchTradeProof, saveDailyJournal } = useFuturesTrades();
   const { accounts, selected: account, select: selectAccount, addAccount, updateAccount, deleteAccount, synced: accountsSynced } = useFuturesAccounts();
   const [acctModal, setAcctModal] = useState<{ open: boolean; account: FuturesAccount | null }>({ open: false, account: null });
@@ -143,7 +145,7 @@ export function Futures() {
           </div>
         </header>
 
-        <FuturesImportModal isOpen={isImportOpen} onClose={() => setIsImportOpen(false)} existing={allTrades} onImport={list => addTrades(target ? list.map(t => ({ ...t, accountId: target.id })) : list)} feePlan={feePlan} onFeePlanChange={setFeePlan} />
+        <FuturesImportModal isOpen={isImportOpen} onClose={() => setIsImportOpen(false)} existing={allTrades} onImport={list => addTrades(target ? list.map(t => ({ ...t, accountId: target.id })) : list)} feePlan={feePlan} onFeePlanChange={setFeePlan} onAddCharts={since => navigate(`/charts?add=futures&since=${since}`)} />
         <FuturesTradeModal isOpen={isModalOpen} onClose={() => { setIsModalOpen(false); setEditingTrade(null); }} onSubmit={handleSubmit} trade={editingTrade} defaultDate={view === 'journal' ? selectedDay : undefined} accounts={accounts} defaultAccountId={target?.id} />
         <AccountModal isOpen={acctModal.open} account={acctModal.account} unassigned={unassigned.length} onClose={() => setAcctModal(m => ({ ...m, open: false }))}
           onSave={async (data, claimUnassigned) => {

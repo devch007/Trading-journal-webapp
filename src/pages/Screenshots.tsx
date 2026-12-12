@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MotionConfig, motion } from 'motion/react';
-import { ImageOff, Sparkles, Trash2 } from 'lucide-react';
+import { ImageOff, ImagePlus, Sparkles, Trash2 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { format } from 'date-fns';
 import '../styles/ink.css';
 import { ThemeToggle } from '../components/ThemeToggle';
@@ -12,7 +13,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { loadProof, useProofIndex } from '../hooks/useScreenshots';
 import { EASE, Empty, Modal, PageHeader, Seg, SideChip, money } from '../components/futures/ui';
 import { ShotViewer } from '../components/ShotViewer';
-import { accountOptions, buildShots, filterShots, monthOptions, type Market, type Outcome, type Shot } from '../lib/screenshots';
+import { BulkCharts } from '../components/BulkCharts';
+import { accountOptions, buildShots, filterShots, monthOptions, withoutChart, type Market, type Outcome, type Shot } from '../lib/screenshots';
 
 const PAGE = 12;
 const signedMoney = (v: number) => money(v);
@@ -75,6 +77,17 @@ export function Screenshots() {
   const [open, setOpen] = useState<{ i: number; ask: boolean } | null>(null);
 
   const all = useMemo(() => buildShots(data, index), [data, index.cfd, index.fut]);
+  const missing = useMemo(() => withoutChart(data, index), [data, index.cfd, index.fut]);
+  // The add window, opened from the button here or straight after an import (/charts?add=futures&since=...)
+  const [adding, setAdding] = useState<{ market?: 'cfd' | 'futures'; since?: number } | null>(null);
+  const [added, setAdded] = useState(0);
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    const m = params.get('add');
+    if (!m || index.loading) return;
+    setAdding({ market: m === 'cfd' || m === 'futures' ? m : undefined, since: Number(params.get('since')) || undefined });
+    setParams({}, { replace: true });
+  }, [params, index.loading]);
   const accounts = useMemo(() => accountOptions(all, market), [all, market]);
   // An account picked under one market does not carry over to the other
   useEffect(() => { if (account !== 'all' && !accounts.some(a => a.value === account)) setAccount('all'); }, [accounts, account]);
@@ -103,6 +116,7 @@ export function Screenshots() {
     <MotionConfig reducedMotion="user">
       <div className="ink flex flex-col min-h-full -mb-16 pb-16">
         <PageHeader title="Chart Room" sub="Every chart you saved with a trade">
+          <button className="ink-btn" onClick={() => setAdding({})} disabled={index.loading}><ImagePlus className="w-3.5 h-3.5" /><span className="hidden sm:inline">Add charts</span><span className="sm:hidden">Add</span></button>
           <div className="hidden md:block"><ThemeToggle /></div>
         </PageHeader>
 
@@ -125,13 +139,14 @@ export function Screenshots() {
             )}
           </div>
 
+          {added > 0 && <div className="ink-note" data-tone="good" role="status"><i />{added} {added === 1 ? 'chart' : 'charts'} added to your trades.</div>}
           {index.cfdUnavailable && <div className="ink-note" data-tone="warn"><i />CFD charts cannot be saved yet: this database is missing the chart column. Run the migration file 20261212_trades_proof.sql in Supabase, then add charts to your CFD trades.</div>}
           {index.error && <div className="ink-note" data-tone="warn"><i />Some charts could not be listed: {index.error}</div>}
 
           {loading && all.length === 0 ? (
             <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">{[0, 1, 2, 3, 4, 5].map(k => <div key={k} className="ink-card overflow-hidden"><div className="ink-skel aspect-[16/10]" style={{ borderRadius: 0 }} /><div className="p-4"><div className="ink-skel h-3.5 w-24" /><div className="ink-skel h-3 w-36 mt-2" /></div></div>)}</div>
           ) : all.length === 0 ? (
-            <div className="ink-card"><Empty title="No charts yet">Open a trade and add a picture of its chart. Every chart you save shows up here, with the trade's result next to it.</Empty></div>
+            <div className="ink-card"><Empty title="No charts yet" action={<button className="ink-btn" onClick={() => setAdding({})}><ImagePlus className="w-3.5 h-3.5" /> Add charts</button>}>Add your screenshots to several trades at once, or open one trade and add its chart. Every chart you save shows up here, with the trade's result next to it.</Empty></div>
           ) : shown.length === 0 ? (
             <div className="ink-card"><Empty title="Nothing matches these filters" action={<button className="ink-btn-ghost" onClick={() => { setMarket('all'); setAccount('all'); setOutcome('all'); setMonth('all'); }}>Clear filters</button>}>Try another market, account, month or result.</Empty></div>
           ) : (
@@ -145,6 +160,9 @@ export function Screenshots() {
         </main>
 
         {open && <ShotViewer shots={shown} index={open.i} ask={open.ask} data={data} onIndex={i => setOpen({ i, ask: false })} onClose={() => setOpen(null)} onRemove={askRemove} paused={!!removing} />}
+
+        <BulkCharts open={!!adding} trades={missing} save={index.save} market={adding?.market} since={adding?.since} cfdUnavailable={index.cfdUnavailable}
+          onClose={n => { setAdding(null); if (n > 0) setAdded(n); }} />
 
         <Modal open={!!removing} onClose={() => { if (!removeState.busy) setRemoving(null); }} title="Remove this chart?" width={420}
           sub={removing ? `${removing.symbol} · ${format(removing.at, 'd MMM yyyy')} · ${money(removing.pnl)}` : undefined}

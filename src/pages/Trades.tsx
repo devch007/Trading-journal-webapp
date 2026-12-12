@@ -60,7 +60,7 @@ const toReviewRow = (r: CsvTradeRow) => ({
 });
 
 type CsvReview = { file: string; skipped: number; errors: CsvIssue[]; warnings: string[] };
-type ImportNote = { bad: boolean; title: string; lines: string[] };
+type ImportNote = { bad: boolean; title: string; lines: string[]; /** Set after an import that saved trades: when it started, to offer adding their charts */ chartsSince?: number };
 
 export function Trades() {
   const { trades: allTrades, loading, loadError, addTrade, deleteTrades, updateTrades, fetchTradeProof } = useTrades();
@@ -377,6 +377,7 @@ export function Trades() {
   };
 
   const handleSaveCsvTrades = async (reviewed: any[]) => {
+    const began = Date.now();
     const review = csvReview;
     const have = new Set(allTrades.filter(t => t.accountId === selectedAccountId).map(tradeKey));
     let saved = 0, skipped = review?.skipped || 0;
@@ -427,7 +428,7 @@ export function Trades() {
         saved++;
         savedDates.push(when);
       }
-      setImportNote({ bad: false, title: saved > 0 ? `${nTrades(saved)} imported${review ? ` from ${review.file}` : ""}` : "Nothing was imported", lines: [...showImported(savedDates), ...tail()] });
+      setImportNote({ bad: false, title: saved > 0 ? `${nTrades(saved)} imported${review ? ` from ${review.file}` : ""}` : "Nothing was imported", lines: [...showImported(savedDates), ...tail()], ...(saved > 0 ? { chartsSince: began } : {}) });
       if (saved > 0) play('success');
     } catch (error: any) {
       showImported(savedDates);
@@ -504,6 +505,7 @@ export function Trades() {
   };
 
   const handleSaveImportedTrades = async (extractedTrades: any[]) => {
+    const began = Date.now();
     const savedDates: Date[] = [];
     let undated = 0;
     try {
@@ -548,6 +550,7 @@ export function Trades() {
       setImportNote({
         bad: false,
         title: savedDates.length > 0 ? `${nTrades(savedDates.length)} imported from the screenshot` : "Nothing was imported",
+        ...(savedDates.length > 0 ? { chartsSince: began } : {}),
         lines: [...showImported(savedDates), ...(undated > 0 ? [`${nTrades(undated)} had no readable date, so ${undated === 1 ? "it was" : "they were"} saved under today. Open ${undated === 1 ? "it" : "them"} to set the right day.`] : [])],
       });
       if (savedDates.length > 0) play('success');
@@ -670,7 +673,10 @@ export function Trades() {
                     <div className={`text-[13px] ${importNote.bad ? 'ink-down' : ''}`}>{importNote.title}</div>
                     {importNote.lines.map((x, i) => <div key={i} className="text-[12.5px] ink-t2 mt-0.5 break-words">{x}</div>)}
                   </div>
-                  <button className="ink-btn-ghost ink-btn-sm shrink-0 self-start" onClick={() => setImportNote(null)}>Dismiss</button>
+                  <div className="flex items-center gap-2 shrink-0 self-start">
+                    {importNote.chartsSince && !lacksColumn('proof') && <button className="ink-btn ink-btn-sm" onClick={() => navigate(`/charts?add=cfd&since=${importNote.chartsSince}`)}>Add their charts</button>}
+                    <button className="ink-btn-ghost ink-btn-sm" onClick={() => setImportNote(null)}>Dismiss</button>
+                  </div>
                 </div>
               </motion.div>
             )}

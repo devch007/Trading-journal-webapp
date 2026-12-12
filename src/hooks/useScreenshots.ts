@@ -10,6 +10,8 @@ export interface ProofIndex {
   cfd: Set<string>; fut: Set<string>; loading: boolean; error: string | null; cfdUnavailable: boolean;
   /** Deletes the chart picture from a trade. The trade itself stays. Resolves with an error message, or null when done. */
   remove: (src: Src, id: string) => Promise<string | null>;
+  /** Saves a chart picture (a data URL) on a trade. Resolves with an error message, or null when done. */
+  save: (src: Src, id: string, picture: string) => Promise<string | null>;
 }
 
 async function idsWithProof(src: Src, uid: string) {
@@ -20,7 +22,7 @@ async function idsWithProof(src: Src, uid: string) {
 export function useProofIndex(): ProofIndex {
   const { user } = useAuth() as any;
   const uid: string | undefined = user?.id;
-  const [state, setState] = useState<Omit<ProofIndex, 'remove'>>({ cfd: new Set(), fut: new Set(), loading: true, error: null, cfdUnavailable: false });
+  const [state, setState] = useState<Omit<ProofIndex, 'remove' | 'save'>>({ cfd: new Set(), fut: new Set(), loading: true, error: null, cfdUnavailable: false });
 
   useEffect(() => {
     if (!uid) { setState(s => ({ ...s, loading: false })); return; }
@@ -50,7 +52,19 @@ export function useProofIndex(): ProofIndex {
     return null;
   }, [uid]);
 
-  return { ...state, remove };
+  const save = useCallback(async (src: Src, id: string, picture: string) => {
+    if (!uid) return 'Sign in again to save this chart.';
+    const { error } = await supabase.from(TABLE[src]).update({ proof: picture }).eq('id', id).eq('userId', uid);
+    if (error) return /proof/i.test(error.message || '') ? 'This database cannot store charts on these trades yet. Run the migration 20261212_trades_proof.sql in Supabase.' : error.message || 'The chart could not be saved.';
+    pictures.set(`${src}:${id}`, Promise.resolve(picture));
+    setState(s => {
+      const next = new Set(src === 'cfd' ? s.cfd : s.fut); next.add(id);
+      return src === 'cfd' ? { ...s, cfd: next } : { ...s, fut: next };
+    });
+    return null;
+  }, [uid]);
+
+  return { ...state, remove, save };
 }
 
 /* Pictures are fetched a few at a time and kept for the visit */

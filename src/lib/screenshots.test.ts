@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountOptions, buildShots, filterShots, monthOptions, shotPrompt } from './screenshots';
+import { accountOptions, buildShots, dayOptions, fillSlots, filterShots, monthOptions, orderFiles, shotPrompt, withoutChart } from './screenshots';
 import { parseCoachImage, withImage } from '../../api/lib/coachImage';
 
 const cfd: any[] = [
@@ -35,6 +35,20 @@ describe('screenshots', () => {
     expect(monthOptions(older, 'all')).toEqual([{ value: '2026-12', label: 'December 2026', n: 2 }, { value: '2026-11', label: 'November 2026', n: 1 }]);
     expect(monthOptions(older, 'futures').map(m => m.value)).toEqual(['2026-12']);
     expect(filterShots(older, { market: 'all', account: 'all', outcome: 'all', month: '2026-11' }).map(s => s.id)).toEqual(['c-9']);
+  });
+
+  it('finds the trades with no chart, oldest first, by day', () => {
+    const none = withoutChart(d, { cfd: new Set(['1']), fut: new Set() });
+    expect(none.map(s => s.id)).toEqual(['c-2', 'c-3', 'f-1']);
+    expect(none[0].addedAt).toBe(Date.parse('2026-12-02T10:00:00Z'));
+    expect(dayOptions(none.filter(s => s.src === 'cfd')).map(o => [o.value, o.n])).toEqual([['2026-12-03', 1], ['2026-12-02', 1]]);
+  });
+
+  it('places dropped pictures on the empty trades in the order they were taken', () => {
+    const files = [{ name: 'shot 10.png', lastModified: 5 }, { name: 'shot 2.png', lastModified: 5 }, { name: 'first.png', lastModified: 1 }];
+    expect(orderFiles(files).map(f => f.name)).toEqual(['first.png', 'shot 2.png', 'shot 10.png']);
+    expect(fillSlots(['a', 'b', 'c'], new Set(['b']), 2)).toEqual({ ids: ['a', 'c'], left: 0 });
+    expect(fillSlots(['a', 'b'], new Set(['a']), 3)).toEqual({ ids: ['b'], left: 2 });
   });
 
   it('tells the coach about the trade, and when there is no picture', () => {
