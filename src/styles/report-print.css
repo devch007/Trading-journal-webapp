@@ -17,7 +17,80 @@
 }
 .rp-printonly { display: none; }
 
-@page { margin: 14mm 12mm; }
+@page { margin: 13mm 12mm; }
+
+/*
+ * The printed sheet (src/components/ReportPrint.tsx). Black on white only:
+ * gains are solid, losses are hatched, so a black and white printer loses nothing.
+ */
+.rpp { color: #000; background: #fff; font-size: 9.5pt; line-height: 1.4; font-variant-numeric: tabular-nums; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.rpp * { color: inherit; }
+.rpp-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding-bottom: 9px; border-bottom: 2px solid #000; }
+.rpp-brand { display: flex; align-items: center; gap: 9px; }
+.rpp-brand-name { font-size: 14pt; font-weight: 700; letter-spacing: -.01em; line-height: 1.1; }
+.rpp-head-right { text-align: right; }
+.rpp-week { font-size: 17pt; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
+.rpp-label { font-size: 6.8pt; letter-spacing: .12em; text-transform: uppercase; font-weight: 600; }
+.rpp-sub { font-size: 7.6pt; font-weight: 400; margin-top: 1px; }
+.rpp-headline { font-size: 11.5pt; font-weight: 600; margin: 11px 0 0; }
+
+.rpp-stats { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 11px; border-top: 1px solid #000; border-left: 1px solid #000; break-inside: avoid; }
+.rpp-stat { padding: 7px 9px 8px; border-right: 1px solid #000; border-bottom: 1px solid #000; min-width: 0; }
+.rpp-value { font-size: 14.5pt; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.rpp-block { margin-top: 15px; break-inside: avoid; }
+.rpp-h2 { font-size: 10.5pt; font-weight: 700; margin: 0 0 5px; padding-bottom: 3px; border-bottom: 1px solid #000; break-after: avoid; }
+.rpp-h3 { font-size: 6.8pt; letter-spacing: .12em; text-transform: uppercase; font-weight: 700; margin: 0 0 3px; break-after: avoid; }
+.rpp-two { display: grid; grid-template-columns: 1fr 1fr; column-gap: 20px; align-items: start; }
+.rpp-two > div > .rpp-block:first-child { margin-top: 15px; }
+
+.rpp-take { border: 1.5px solid #000; padding: 9px 11px 10px; }
+.rpp-take .rpp-h2 { border: 0; padding: 0; margin-bottom: 6px; }
+.rpp-take .rpp-points + .rpp-points, .rpp-take .rpp-two + .rpp-points { margin-top: 7px; }
+.rpp-take .rpp-two > .rpp-points { margin-top: 0; }
+.rpp-points ul { list-style: none; margin: 0; padding: 0; }
+.rpp-points li { display: flex; gap: 7px; align-items: flex-start; padding: 2.5px 0; }
+.rpp-points li b { flex: none; width: 11pt; height: 11pt; margin-top: 1px; border: 1px solid #000; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 8.5pt; line-height: 1; font-weight: 700; }
+.rpp-points li b.solid { background: #000; color: #fff; }
+
+.rpp-table { width: 100%; border-collapse: collapse; }
+.rpp-table th { font-size: 6.8pt; letter-spacing: .1em; text-transform: uppercase; font-weight: 600; text-align: left; padding: 3px 5px; border-bottom: 1px solid #000; white-space: nowrap; }
+.rpp-table td { padding: 3.5px 5px; border-bottom: .5px solid #000; vertical-align: middle; }
+.rpp-table th:first-child, .rpp-table td:first-child { padding-left: 0; }
+.rpp-table th:last-child, .rpp-table td:last-child { padding-right: 0; }
+.rpp-table tr { break-inside: avoid; }
+.rpp-table thead { display: table-header-group; }
+.rpp-table .r { text-align: right; white-space: nowrap; }
+.rpp-table .b, .rpp-table .name { font-weight: 600; }
+.rpp-table .bar { width: 34%; padding-left: 10px; padding-right: 6px; }
+.rpp-two .rpp-table .bar { width: 26%; }
+.rpp-table .mark { width: 14pt; font-weight: 700; font-size: 10pt; }
+.rpp-table tr.off td { font-weight: 400; }
+.rpp-table tr.off .name { font-weight: 400; }
+.rpp-trades { font-size: 8pt; }
+.rpp-trades .what { max-width: 42mm; overflow-wrap: anywhere; }
+.rpp-log { break-inside: auto; }
+
+.rpp-bar { position: relative; display: block; height: 7px; }
+.rpp-bar-mid { position: absolute; top: -2px; bottom: -2px; left: 50%; width: 1px; background: #000; }
+.rpp-bar-fill { position: absolute; top: 0; bottom: 0; border: 1px solid #000; box-sizing: border-box; }
+.rpp-key { font-size: 7.2pt; margin: 4px 0 0; display: flex; align-items: center; gap: 5px; }
+.rpp-key .k { display: inline-block; width: 16px; height: 7px; border: 1px solid #000; box-sizing: border-box; }
+.rpp-key .k + *, .rpp-key .dot + * { margin-left: 0; }
+.rpp-key .dot { display: inline-block; width: 7px; height: 7px; border: 1px solid #000; border-radius: 50%; box-sizing: border-box; background: #fff; }
+.rpp-curve { display: block; width: 100%; height: auto; }
+
+.rpp-hours { display: flex; align-items: stretch; gap: 3px; border-bottom: 1px solid #000; padding-bottom: 3px; }
+.rpp-hour { flex: 0 1 46px; min-width: 0; text-align: center; }
+.rpp-hour-num { font-size: 6.6pt; font-weight: 600; white-space: nowrap; overflow: hidden; }
+.rpp-hour-track { position: relative; height: 62px; margin: 2px auto; max-width: 30px; background: linear-gradient(#000, #000) center / 100% 1px no-repeat; }
+.rpp-hour-track i { position: absolute; left: 0; right: 0; border: 1px solid #000; box-sizing: border-box; }
+.rpp-hour-label { font-size: 6.8pt; }
+.rpp-hour-n { font-size: 6.8pt; font-weight: 600; }
+
+.rpp-note-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.rpp-lines i { display: block; height: 22px; border-bottom: .5px solid #000; }
+.rpp-foot { margin-top: 14px; padding-top: 5px; border-top: 1px solid #000; font-size: 7.2pt; }
 
 @media print {
   /* 1. Undo the shell's fixed-height, scrolling, animated wrappers around the report */

@@ -17,7 +17,8 @@ import { pushDoc, syncDoc } from '../lib/cloudDocs';
 import { PageHeader, Rise, Seg, Empty, money, tone } from '../components/futures/ui';
 import { Card, Nothing, Cols, HBars } from '../components/futures/InsightsView';
 import { normalize, overall, groupBy, byHour, bySession, findInsights, type CoachTrade, type Group } from '../lib/coachContext';
-import { compareWeeks, dayRows, isSameWeek, lastTradedWeek, notesKey, shiftWeek, topTrades, tradesInWeek, weekLabel, weekStart, type Change } from '../lib/weeklyReport';
+import { compareWeeks, dayRows, isSameWeek, lastTradedWeek, notesKey, shiftWeek, topTrades, tradesInWeek, weekHeadline, weekLabel, weekStart, weekTakeaways, type Change } from '../lib/weeklyReport';
+import { ReportPrint } from '../components/ReportPrint';
 
 type Source = 'all' | 'cfd' | 'futures';
 const SOURCES = [['all', 'Everything'], ['cfd', 'CFD'], ['futures', 'Futures']] as const;
@@ -102,6 +103,7 @@ export function Report() {
   const mistakes = useMemo(() => groupBy(rows, t => t.mistakes).sort((a, b) => a.net - b.net), [rows]);
   const insights = useMemo(() => findInsights(rows), [rows]);
   const earlier = useMemo(() => lastTradedWeek(scoped, start), [scoped, start]);
+  const takeaways = useMemo(() => weekTakeaways(rows, start, before), [rows, start, before]);
 
   const label = weekLabel(start);
   const [sharing, setSharing] = useState<ShareTrade | null>(null);
@@ -151,7 +153,7 @@ export function Report() {
           </PageHeader>
         </div>
 
-        <main className="ink-page rp-page space-y-5">
+        <main className="ink-page rp-page rp-noprint space-y-5">
           <div className="rp-noprint flex flex-wrap items-center gap-2.5">
             <div className="flex items-center gap-1.5">
               <button className="ink-btn-ghost !px-0 w-9" onClick={() => setStart(s => shiftWeek(s, -1))} aria-label="Previous week"><ChevronLeft className="w-4 h-4" /></button>
@@ -263,12 +265,16 @@ export function Report() {
 
           <Card i={8} title="Notes" right={<span className="rp-noprint">Saved to your account</span>} className={`rp-card rp-rise ${notes.trim() ? '' : 'rp-noprint'}`}>
             <textarea className="ink-input rp-noprint" rows={5} value={notes} onChange={e => saveNotes(e.target.value)} placeholder="What will you keep doing, and what will you change next week?" aria-label="Notes for this week" />
-            {/* A textarea cuts long text off on paper, so the printed copy uses plain text */}
-            <p className="rp-printonly text-[13px] ink-t2 whitespace-pre-wrap break-words">{notes}</p>
           </Card>
 
-          <p className="rp-printonly text-[11px] ink-t3">TradeX weekly report · {name} · {label} · {SOURCE_NAME[source]} · printed {format(new Date(), 'MMM d, yyyy')}</p>
         </main>
+
+        {/* What goes on paper: its own black and white sheet */}
+        <div className="rp-printonly">
+          <ReportPrint name={name} label={label} sourceName={SOURCE_NAME[source]} current={current} rows={rows} days={days} changes={changes}
+            headline={weekHeadline(rows, start)} takeaways={takeaways} insights={insights}
+            markets={markets} sessions={sessions} hours={hours} setups={setups} tags={tags} mistakes={mistakes} notes={notes} />
+        </div>
       </div>
     </MotionConfig>
   );

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { overall, type CoachTrade } from './coachContext';
-import { compareWeeks, dayRows, isSameWeek, lastTradedWeek, notesKey, shiftWeek, topTrades, tradesInWeek, weekEnd, weekKey, weekLabel, weekStart } from './weeklyReport';
+import { compareWeeks, dayRows, isSameWeek, lastTradedWeek, notesKey, shiftWeek, topTrades, tradesInWeek, weekEnd, weekKey, weekLabel, weekStart, weekHeadline, weekTakeaways } from './weeklyReport';
 
 let seq = 0;
 const t = (date: string, pnl: number, extra: Partial<CoachTrade> = {}): CoachTrade =>
@@ -122,5 +122,32 @@ describe('helpers', () => {
   it('keys notes by user and week', () => {
     expect(notesKey('u1', new Date('2026-12-05T10:00:00'))).toBe('tradex_report_notes_u1_2026-11-30');
     expect(notesKey(null, wk)).toBe('tradex_report_notes_anon_2026-11-30');
+  });
+});
+
+describe('weekTakeaways', () => {
+  const mon = new Date(2026, 11, 7);
+  const rows = [
+    t('2026-12-07T10:00:00', 300, { symbol: 'EURUSD' }), t('2026-12-07T11:00:00', 200, { symbol: 'EURUSD' }),
+    t('2026-12-08T10:00:00', -100, { symbol: 'XAUUSD' }), t('2026-12-08T11:00:00', -100, { symbol: 'XAUUSD' }),
+    t('2026-12-09T10:00:00', 100, { symbol: 'EURUSD' }),
+  ];
+  const ids = (l: { id: string; tone: string }[]) => l.map(x => `${x.id}:${x.tone}`);
+
+  it('sums the week up in one line', () => {
+    expect(weekHeadline(rows, mon)).toBe('A winning week: +$400 from 5 trades over 3 days, with 3 won and 2 lost.');
+    expect(weekHeadline([], mon)).toBe('No trades were logged this week.');
+  });
+  it('says only what the numbers back', () => {
+    const out = weekTakeaways(rows, mon, [t('2026-12-01T10:00:00', 100)]);
+    expect(ids(out)).toEqual(['vs-last:good', 'breakeven:good', 'payoff:good', 'best-day:good', 'worst-day:warn', 'best-market:good', 'worst-market:warn']);
+    expect(out[0].text).toBe('Better than last week by $300 (+$100 then, +$400 now).');
+    expect(out.find(x => x.id === 'worst-market')!.text).toBe('XAUUSD cost the most: -$200 from 2 trades, 0% won.');
+  });
+  it('flags a loss that undoes several wins, and stays quiet on an empty week', () => {
+    const out = weekTakeaways([t('2026-12-07T10:00:00', 50), t('2026-12-07T11:00:00', 50), t('2026-12-08T10:00:00', -300)], mon);
+    expect(ids(out)).toContain('big-loss:warn');
+    expect(ids(out)).toContain('payoff:warn');
+    expect(weekTakeaways([], mon)).toEqual([]);
   });
 });
