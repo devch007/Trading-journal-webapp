@@ -98,7 +98,7 @@ export function FuturesImportModal({ isOpen, onClose, existing, onImport, feePla
       if (found && found !== plan) setPlan(found);
       const { format, trades } = parseFuturesCsv(text, { groupScaledFills: groupFills, feesPerContract: feeOpt, feePlan: found || plan });
       setFormat(format); setRawCsv(text);
-      if (format === 'unknown') setError('Could not recognise this CSV. Supported: Tradovate Position History, or any CSV with symbol, side, qty, entry, exit columns.');
+      if (format === 'unknown') setError('Could not recognise this CSV. Supported: Tradovate Position History or Performance, or any CSV with symbol, side, qty, entry, exit columns.');
       else if (trades.length === 0) setError('The file was recognised but contained no complete fill pairs.');
     } catch (e: any) { setError(e?.message || 'Could not read file'); }
     finally { setBusy(null); }
@@ -155,7 +155,7 @@ export function FuturesImportModal({ isOpen, onClose, existing, onImport, feePla
                       <p className="text-[15px]" style={{ fontWeight: 500 }}>Drop a CSV or a screenshot</p>
                       <p className="text-[13px] ink-t3 mt-1.5 max-w-sm">A broker CSV is read exactly. A screenshot is read by AI, so check it before importing.</p>
                       <div className="flex flex-wrap justify-center gap-1.5 mt-5">
-                        {['Tradovate Position History', 'Any symbol / side / qty / entry / exit CSV', 'Platform screenshot'].map(t => <span key={t} className="ink-chip">{t}</span>)}
+                        {['Tradovate Position History or Performance', 'Any symbol / side / qty / entry / exit CSV', 'Platform screenshot'].map(t => <span key={t} className="ink-chip">{t}</span>)}
                       </div>
                     </>
                   )}

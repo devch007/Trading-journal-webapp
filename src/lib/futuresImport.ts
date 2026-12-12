@@ -1,5 +1,5 @@
 /**
- * Futures import: parses broker CSV exports (Tradovate "Position History" and generic
+ * Futures import: parses broker CSV exports (Tradovate "Position History" and "Performance", and generic
  * fill-pair CSVs) and AI-vision screenshot results into FuturesTrade rows.
  */
 import { getContractSpec } from '../constants/futuresContracts';
@@ -45,7 +45,12 @@ function toRecords(rows: string[][]): Record<string, string>[] {
   return rows.slice(1).map(r => Object.fromEntries(headers.map((h, i) => [h, (r[i] ?? '').trim()])));
 }
 
-const num = (v: string | undefined) => { const n = parseFloat((v || '').replace(/[$,\s]/g, '')); return isNaN(n) ? NaN : n; };
+/** Reads a number as brokers write it: "$1,234.50", and "$(100.00)" or "(100.00)" for a loss */
+const num = (v: string | undefined) => {
+  const t = (v || '').replace(/[$,\s]/g, '');
+  const n = parseFloat(/^\(.*\)$/.test(t) ? `-${t.slice(1, -1)}` : t);
+  return isNaN(n) ? NaN : n;
+};
 
 /** "12/04/2026 19:39:24" (MM/DD/YYYY, Tradovate local time) or ISO */
 export function parseBrokerTimestamp(s: string): Date | null {
@@ -88,17 +93,31 @@ interface PairRow {
   pnl: number; tickSize: number; bought: Date; sold: Date;
 }
 
+// Tradovate writes the same pairs in two files: "Position History" ("Buy Price", "Paired Qty", ...) and
+// "Performance" ("buyPrice", "qty", ...). Both are read here; headers are matched without case or spaces.
+const flat = (h: string) => h.toLowerCase().replace(/[^a-z]/g, '');
+
+/** A pair is long when it was bought first. Fill ids count upwards, so they settle a buy and sell in the same second. */
+function pairIsLong(r: Pick<PairRow, 'bought' | 'sold' | 'buyFillId' | 'sellFillId'>): boolean {
+  const d = r.bought.getTime() - r.sold.getTime();
+  if (d !== 0) return d < 0;
+  const b = Number(r.buyFillId), s = Number(r.sellFillId);
+  return !(b > 0 && s > 0 && s < b);
+}
+
 function readTradovateRows(records: Record<string, string>[]): PairRow[] {
   const out: PairRow[] = [];
-  for (const r of records) {
-    const qty = num(r['Paired Qty']); const bp = num(r['Buy Price']); const sp = num(r['Sell Price']);
-    const bought = parseBrokerTimestamp(r['Bought Timestamp']); const sold = parseBrokerTimestamp(r['Sold Timestamp']);
+  for (const raw of records) {
+    const r: Record<string, string> = {};
+    for (const k of Object.keys(raw)) r[flat(k)] = raw[k];
+    const qty = num(r.pairedqty || r.qty); const bp = num(r.buyprice); const sp = num(r.sellprice);
+    const bought = parseBrokerTimestamp(r.boughttimestamp); const sold = parseBrokerTimestamp(r.soldtimestamp);
     if (!qty || isNaN(bp) || isNaN(sp) || !bought || !sold) continue;
     out.push({
-      positionId: r['Position ID'] || '', pairId: r['Pair ID'] || `${r['Buy Fill ID']}-${r['Sell Fill ID']}`,
-      buyFillId: r['Buy Fill ID'] || '', sellFillId: r['Sell Fill ID'] || '',
-      symbolCode: r['Contract'] || r['Product'] || '', product: r['Product'] || '',
-      qty, buyPrice: bp, sellPrice: sp, pnl: num(r['P/L']) || 0, tickSize: num(r['_tickSize']) || 0, bought, sold,
+      positionId: r.positionid || '', pairId: r.pairid || `${r.buyfillid}-${r.sellfillid}`,
+      buyFillId: r.buyfillid || '', sellFillId: r.sellfillid || '',
+      symbolCode: r.contract || r.symbol || r.product || '', product: r.product || '',
+      qty, buyPrice: bp, sellPrice: sp, pnl: num(r.pl || r.pnl) || 0, tickSize: num(raw._tickSize) || 0, bought, sold,
     });
   }
   return out;
@@ -108,7 +127,7 @@ function buildTrade(group: PairRow[], opts: ParseOptions): ImportedFuturesTrade 
   const first = group[0];
   const { root, month } = splitContractCode(first.symbolCode, first.product);
   const spec = getContractSpec(root);
-  const direction: 'LONG' | 'SHORT' = first.bought.getTime() <= first.sold.getTime() ? 'LONG' : 'SHORT';
+  const direction: 'LONG' | 'SHORT' = pairIsLong(first) ? 'LONG' : 'SHORT';
   const qty = group.reduce((s, g) => s + g.qty, 0);
   const wavg = (pick: (g: PairRow) => number) => group.reduce((s, g) => s + pick(g) * g.qty, 0) / qty;
   const entry = Number(wavg(g => direction === 'LONG' ? g.buyPrice : g.sellPrice).toFixed(6));
@@ -148,7 +167,7 @@ export function parseTradovatePositionHistory(text: string, opts: ParseOptions =
   const group = opts.groupScaledFills !== false;
   const buckets = new Map<string, PairRow[]>();
   for (const r of rows) {
-    const dir = r.bought.getTime() <= r.sold.getTime() ? 'L' : 'S';
+    const dir = pairIsLong(r) ? 'L' : 'S';
     const exitTs = (dir === 'L' ? r.sold : r.bought).getTime();
     const key = group ? `${r.positionId}|${r.symbolCode}|${dir}|${exitTs}` : r.pairId;
     if (!buckets.has(key)) buckets.set(key, []);
@@ -203,6 +222,9 @@ export function parseGenericFuturesCsv(text: string, opts: ParseOptions = {}): I
 export function detectCsvFormat(text: string): 'tradovate' | 'generic' | 'unknown' {
   const head = (parseCsv(text)[0] || []).map(h => h.trim());
   if (head.includes('Pair ID') && head.includes('Buy Price') && head.includes('Sell Price')) return 'tradovate';
+  // Tradovate "Performance": no side column, the side is in which of the two timestamps came first
+  const flatHead = head.map(flat);
+  if (['buyprice', 'sellprice', 'boughttimestamp', 'soldtimestamp'].every(h => flatHead.includes(h)) && (flatHead.includes('qty') || flatHead.includes('pairedqty'))) return 'tradovate';
   const lower = head.map(h => h.toLowerCase().replace(/[^a-z]/g, ''));
   const has = (...n: string[]) => n.some(x => lower.includes(x));
   if (has('symbol', 'contract', 'instrument', 'product') && has('entry', 'entryprice', 'open', 'openprice', 'buyprice') && has('exit', 'exitprice', 'close', 'closeprice', 'sellprice')) return 'generic';

@@ -75,3 +75,38 @@ describe('tradovate position history', () => {
     expect(trades).toHaveLength(7);
   });
 });
+
+describe('tradovate performance export', () => {
+  const PERF = `symbol,_priceFormat,_priceFormatType,_tickSize,buyFillId,sellFillId,qty,buyPrice,sellPrice,pnl,boughtTimestamp,soldTimestamp,duration
+MNQZ6,-2,0,0.25,756090820187,756090820203,1,26465.75,26415.75,$(100.00),12/07/2026 20:01:12,12/07/2026 20:02:14,1min 1sec
+MNQZ6,-2,0,0.25,756090820235,756090820215,1,26511.50,26484.25,$(54.50),12/07/2026 20:03:41,12/07/2026 20:03:09,31sec
+MNQZ6,-2,0,0.25,756090820288,756090820265,1,26571.50,26591.00,$39.00,12/07/2026 20:44:43,12/07/2026 20:44:19,23sec
+MNQZ6,-2,0,0.25,756090820288,756090820247,1,26571.50,26631.00,$119.00,12/07/2026 20:44:43,12/07/2026 20:42:05,2min 38sec
+MGCG7,-1,0,0.1,756090820815,756090820784,1,3825.9,3833.5,$76.00,12/09/2026 20:55:43,12/09/2026 20:49:42,6min 1sec
+MNQZ6,-2,0,0.25,756090820901,756090820900,1,26500.00,26510.00,$20.00,12/09/2026 21:00:00,12/09/2026 21:00:00,0sec
+`;
+  it('is recognised as a Tradovate file', () => { expect(detectCsvFormat(PERF)).toBe('tradovate'); });
+
+  it('reads the side from which fill came first, with entry and exit the right way round', () => {
+    const t = parseFuturesCsv(PERF).trades;
+    expect(t.map(x => x.direction)).toEqual(['LONG', 'SHORT', 'SHORT', 'SHORT', 'SHORT']);
+    // Sold at 26484.25, bought back higher at 26511.50: a losing short
+    expect(t[1]).toMatchObject({ symbol: 'MNQ', entry: 26484.25, exit: 26511.5, pnl: -54.5, contracts: 1 });
+    expect(new Date(t[1].date).getMinutes()).toBe(3);
+    expect(t[1].warnings).toEqual([]);
+    // Loss written as $(100.00)
+    expect(t[0]).toMatchObject({ direction: 'LONG', entry: 26465.75, exit: 26415.75, pnl: -100 });
+    expect(t.find(x => x.symbol === 'MGC')).toMatchObject({ direction: 'SHORT', entry: 3833.5, exit: 3825.9, pnl: 76 });
+  });
+
+  it('joins two sells covered by one buy into one short, and can keep them apart', () => {
+    const joined = parseFuturesCsv(PERF).trades[2];
+    expect(joined).toMatchObject({ direction: 'SHORT', contracts: 2, entry: 26611, exit: 26571.5, pnl: 158 });
+    expect(parseFuturesCsv(PERF, { groupScaledFills: false }).trades).toHaveLength(6);
+  });
+
+  it('uses the fill numbers when the buy and the sell share a second', () => {
+    const t = parseFuturesCsv(PERF).trades.at(-1)!;
+    expect(t).toMatchObject({ direction: 'SHORT', entry: 26510, exit: 26500, pnl: 20 });
+  });
+});
