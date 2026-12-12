@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { supabase } from '../lib/supabase';
-import { getAiApiKey } from '../lib/aiVision';
+import { streamCoachReply } from '../lib/coachRequest';
 import { play } from '../lib/sound';
 import { useAuth } from '../contexts/AuthContext';
 import { coachSystemPrompt, findInsights, normalize, type CoachData } from '../lib/coachContext';
@@ -37,55 +36,15 @@ export function useCoach(data: CoachData, opts: { deep?: boolean } = {}) {
     const aid = `a${Date.now()}`;
     // Shows the answer as it is written
     const show = (content: string) => setMessages(m => m.some(x => x.id === aid) ? m.map(x => x.id === aid ? { ...x, content } : x) : [...m, { id: aid, role: 'ai', content, at: Date.now(), streaming: true }]);
-    try {
-      const { data: s } = await supabase.auth.getSession();
-      const token = s.session?.access_token;
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({
-          messages: [
-            { role: 'system', content: coachSystemPrompt(data) + (opts.deep ? '\n\nThe trader switched on deep mode: give a thorough answer of up to 350 words, with stats tiles and up to two charts where the data supports them.' : '') },
-            ...history.map(m => ({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.content })),
-            { role: 'user', content: q },
-          ],
-          userKey: getAiApiKey() || undefined,
-          stream: true,
-        }),
-      });
-      if (res.ok && res.body && (res.headers.get('content-type') || '').includes('text/event-stream')) {
-        const reader = res.body.getReader();
-        const dec = new TextDecoder();
-        let buf = '', last = 0;
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buf += dec.decode(value, { stream: true });
-          let cut: number;
-          while ((cut = buf.indexOf('\n\n')) >= 0) {
-            const line = buf.slice(0, cut).trim(); buf = buf.slice(cut + 2);
-            if (!line.startsWith('data:')) continue;
-            let ev: any; try { ev = JSON.parse(line.slice(5)); } catch { continue; }
-            if (typeof ev.t === 'string') reply += ev.t;
-            else if (ev.error) error = String(ev.error);
-          }
-          // Redraw at most every 50ms so long answers stay smooth
-          if (reply && Date.now() - last > 50) { last = Date.now(); show(reply); }
-        }
-        reply = reply.trim();
-        if (error) reply = '';
-        else if (!reply) error = 'The coach returned an empty answer. Try again.';
-      } else {
-        const raw = await res.text();
-        let body: any = {};
-        try { body = JSON.parse(raw); } catch {}
-        if (res.ok && body.reply) reply = body.reply;
-        else error = body.message || (typeof body.error === 'string' && body.error !== 'API_KEY_REQUIRED' ? body.error : '') || (res.status === 404 ? 'The coach is not available on this build.' : `The coach hit a server error (${res.status}${raw && !raw.trim().startsWith('<') ? `: ${raw.trim().slice(0, 160)}` : ''}).`);
-      }
-    } catch {
-      if (reply.trim()) reply = reply.trim(); // keep what arrived if the connection dropped mid-answer
-      else error = 'Could not reach the coach. Check your connection and try again.';
-    }
+    const out = await streamCoachReply({
+      messages: [
+        { role: 'system', content: coachSystemPrompt(data) + (opts.deep ? '\n\nThe trader switched on deep mode: give a thorough answer of up to 350 words, with stats tiles and up to two charts where the data supports them.' : '') },
+        ...history.map(m => ({ role: m.role === 'ai' ? 'assistant' as const : 'user' as const, content: m.content })),
+        { role: 'user', content: q },
+      ],
+      onText: show,
+    });
+    reply = out.reply; error = out.error;
     const final: CoachMessage = { id: aid, role: 'ai', content: reply || error, at: Date.now(), error: !reply };
     setMessages(m => m.some(x => x.id === aid) ? m.map(x => x.id === aid ? final : x) : [...m, final]);
     play(reply ? 'receive' : 'error');

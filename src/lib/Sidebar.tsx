@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { motion } from "motion/react";
-import { TrendingUp, LayoutGrid, Sparkles, Wallet, Target, Search, PanelLeftClose, PanelLeft, LogOut, Settings, CandlestickChart, Volume2, VolumeX, CalendarDays, ShieldCheck, FileText, Globe } from "lucide-react";
+import { TrendingUp, LayoutGrid, Sparkles, Wallet, Target, Search, PanelLeftClose, PanelLeft, LogOut, Settings, CandlestickChart, Volume2, VolumeX, CalendarDays, ShieldCheck, FileText, Globe, Images } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { Logo } from "../components/Logo";
 import { soundEnabled, setSoundEnabled } from "./sound";
@@ -14,6 +14,7 @@ const SECTIONS = [
     { title: "CFD Trades", icon: TrendingUp, href: "/trades", shortcut: "2" },
     { title: "Futures Journal", icon: CandlestickChart, href: "/futures", shortcut: "0" },
     { title: "Calendar", icon: CalendarDays, href: "/calendar", shortcut: "6" },
+    { title: "Screenshots", icon: Images, href: "/screenshots", shortcut: "" },
     { title: "Coach", icon: Sparkles, href: "/ai-engine", shortcut: "3" },
   ] },
   { title: "Plan", items: [

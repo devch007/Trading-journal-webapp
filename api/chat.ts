@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { askCoach, streamCoach, claudeConfigured, coachErrorMessage, type CoachMessage } from './lib/claude.js';
+import { parseCoachImage, withImage } from './lib/coachImage.js';
 import { authenticateUserFromHeader, withinCoachAllowance } from './lib/supabaseServer.js';
 
 export const config = { maxDuration: 60 };
@@ -30,7 +31,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const { messages, userKey, stream } = req.body;
+    const { messages, userKey, stream, image } = req.body;
 
     if (!messages || !Array.isArray(messages)) {
       return res.status(400).json({ error: 'Messages array is required.' });
@@ -49,13 +50,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .map((m: any) => m.content)
         .join('\n\n')
         .slice(0, MAX_SYSTEM_CHARS);
-      const turns: CoachMessage[] = messages
+      let turns: CoachMessage[] = messages
         .filter((m: any) => (m?.role === 'user' || m?.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
         .slice(-MAX_TURNS)
         .map((m: any) => ({ role: m.role, content: m.content.slice(0, MAX_TURN_CHARS) }));
       while (turns.length && turns[0].role !== 'user') turns.shift();
       if (!turns.length) {
         return res.status(400).json({ error: 'A user message is required.' });
+      }
+      // A chart picture sent with the question goes in front of the first turn
+      if (image) {
+        const picture = parseCoachImage(image);
+        if (!picture) return res.status(400).json({ error: 'That picture could not be read. Use a JPEG or PNG under 3 MB.' });
+        turns = withImage(turns, picture);
       }
 
       if (!(await withinCoachAllowance(req.headers.authorization, DAILY_LIMIT))) {
@@ -109,6 +116,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         message: 'Please connect your free Groq or Gemini API key in the AI Keys modal.',
       });
     }
+
+    // These models are sent text only, so they must not pretend to see a picture
+    if (image) messages.unshift({ role: 'system', content: 'The trader attached a chart picture, but you cannot see pictures. Say so in one line and answer from the trade details only.' });
 
     let reply = '';
 

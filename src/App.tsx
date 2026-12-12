@@ -26,6 +26,7 @@ const Calendar = lazy(() => import('./pages/Calendar').then(m => ({ default: m.C
 const Rules = lazy(() => import('./pages/Rules').then(m => ({ default: m.Rules })));
 const PublicProfileEditor = lazy(() => import('./pages/PublicProfileEditor').then(m => ({ default: m.PublicProfileEditor })));
 const PublicProfile = lazy(() => import('./pages/PublicProfile').then(m => ({ default: m.PublicProfile })));
+const Screenshots = lazy(() => import('./pages/Screenshots').then(m => ({ default: m.Screenshots })));
 const Report = lazy(() => import('./pages/Report').then(m => ({ default: m.Report })));
 const ResetPassword = lazy(() => import('./pages/ResetPassword').then(m => ({ default: m.ResetPassword })));
 const Login = lazy(() => import('./pages/Login').then(m => ({ default: m.Login })));
@@ -87,6 +88,7 @@ export default function App() {
                     <Route path="calendar" element={<Calendar />} />
                     <Route path="rules" element={<Rules />} />
                     <Route path="report" element={<Report />} />
+                    <Route path="screenshots" element={<Screenshots />} />
                     <Route path="settings" element={<Settings />} />
                     <Route path="profile" element={<Profile />} />
                     <Route path="public-profile" element={<PublicProfileEditor />} />

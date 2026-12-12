@@ -1,9 +1,12 @@
 import type Anthropic from '@anthropic-ai/sdk';
 
-// The coaching model. Vision (screenshot reading) stays on Groq / Gemini.
+import type { CoachContent } from './coachImage.js';
+
+// The coaching model. It also reads a chart picture sent with a question. Reading trades out of
+// broker screenshots for import stays on Groq / Gemini.
 export const COACH_MODEL = 'claude-sonnet-5-5';
 
-export type CoachMessage = { role: 'user' | 'assistant'; content: string };
+export type CoachMessage = { role: 'user' | 'assistant'; content: CoachContent };
 
 export function claudeConfigured(): boolean {
   return !!process.env.ANTHROPIC_API_KEY;

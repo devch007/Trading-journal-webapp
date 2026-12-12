@@ -24,3 +24,29 @@ export function shrinkImage(file: File, max = 1600, quality = 0.85): Promise<str
     img.src = url;
   });
 }
+
+/**
+ * Makes a saved picture small enough to send to the coach: a JPEG data URL no
+ * bigger than `max` pixels on its long side. Older charts were saved full size.
+ * Resolves with null when the picture cannot be read.
+ */
+export function shrinkDataUrl(src: string, max = 1568, quality = 0.85): Promise<string | null> {
+  return new Promise(resolve => {
+    const img = new Image();
+    if (!src.startsWith('data:')) img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const s = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.width * s)); c.height = Math.max(1, Math.round(img.height * s));
+        const ctx = c.getContext('2d');
+        if (!ctx) { resolve(null); return; }
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        resolve(c.toDataURL('image/jpeg', quality));
+      } catch { resolve(null); } // a picture from another site that does not allow reading
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}

@@ -76,6 +76,8 @@
   .dark .ink-backdrop { background: rgb(0 0 0 / .55); }
   .dark .ink-overlay { box-shadow: 0 24px 80px rgb(0 0 0 / .45); }
   .ink-scroll { scrollbar-width: thin; scrollbar-color: var(--i-line-2) transparent; }
+  .sv-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border-radius: 99px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: #fff; background: rgb(0 0 0 / .55); border: 1px solid rgb(255 255 255 / .14); backdrop-filter: blur(6px); transition: background-color .2s var(--i-ease), transform .2s var(--i-ease); }
+  .sv-nav:hover { background: rgb(0 0 0 / .8); transform: translateY(-50%) scale(1.06); }
   .ink-skel { background: linear-gradient(90deg, var(--i-raised), var(--i-chip), var(--i-raised)); background-size: 200% 100%; animation: ink-shimmer 1.4s linear infinite; border-radius: 10px; }
   @keyframes ink-shimmer { to { background-position: -200% 0; } }
 
