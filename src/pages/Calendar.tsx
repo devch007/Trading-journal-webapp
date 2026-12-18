@@ -8,7 +8,8 @@ import { ThemeToggle } from "../components/ThemeToggle";
 import { useTrades } from "../hooks/useTrades";
 import { useFuturesTrades } from "../hooks/useFuturesTrades";
 import { useFuturesAccounts } from "../hooks/useFuturesAccounts";
-import { useFuturesAccountStatus } from "../hooks/useFuturesAccountStatus";
+import { useAccountFilter } from "../hooks/useAccountFilter";
+import { AccountFilterSelect, AccountStatusChip } from "../components/AccountFilter";
 import { useAccountContext } from "../contexts/AccountContext";
 import { normalize, type CoachTrade } from "../lib/coachContext";
 import { buildMonth, intensity, compactMoney, type DayCell } from "../lib/calendarMath";
@@ -16,13 +17,6 @@ import { EASE, money, tone, Rise, CountUp, Seg, PageHeader, Modal, SideChip } fr
 
 type Source = "all" | "cfd" | "futures";
 type Day = DayCell<CoachTrade>;
-/** "all", every "active" or "inactive" account, or one account as "cfd:<id>" / "futures:<id>" */
-type AccountPick = string;
-type Status = "active" | "passed" | "failed";
-interface AccountOpt { key: string; src: "cfd" | "futures"; id: string; name: string; status: Status }
-
-const STATUS_LABEL: Record<Status, string> = { active: "Active", passed: "Passed", failed: "Failed" };
-const STATUS_CHIP: Record<Status, string> = { active: "", passed: "ink-chip-up", failed: "ink-chip-down" };
 
 const SOURCES = [["all", "Everything"], ["cfd", "CFD"], ["futures", "Futures"]] as const;
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -43,37 +37,16 @@ export function Calendar() {
   const { trades: fut, loading: futLoading } = useFuturesTrades();
   const { accounts: cfdAccounts } = useAccountContext();
   const { accounts: futAccounts } = useFuturesAccounts();
-  const { closed } = useFuturesAccountStatus();
 
   const [source, setSource] = useState<Source>("all");
-  const [pick, setPick] = useState<AccountPick>("all");
   const [cursor, setCursor] = useState(() => { const n = new Date(); return { y: n.getFullYear(), m: n.getMonth() }; });
   const [dir, setDir] = useState(0);
   const [openKey, setOpenKey] = useState<string | null>(null);
 
   const all = useMemo(() => normalize({ cfd, fut, cfdAccounts, futAccounts }), [cfd, fut, cfdAccounts, futAccounts]);
-  // Every account with its state: futures accounts can be closed as passed or failed, CFD accounts stay active
-  const accountOpts = useMemo<AccountOpt[]>(() => [
-    ...cfdAccounts.map(a => ({ key: `cfd:${a.id}`, src: "cfd" as const, id: a.id, name: a.name, status: "active" as Status })),
-    ...futAccounts.map(a => ({ key: `futures:${a.id}`, src: "futures" as const, id: a.id, name: a.name, status: (closed[a.id]?.status || "active") as Status })),
-  ], [cfdAccounts, futAccounts, closed]);
-  const shownOpts = source === "all" ? accountOpts : accountOpts.filter(o => o.src === source);
-  const activeOpts = shownOpts.filter(o => o.status === "active"), inactiveOpts = shownOpts.filter(o => o.status !== "active");
-  const both = source === "all" && cfdAccounts.length > 0 && futAccounts.length > 0;
-  // A pick that the source switch or a deleted account ruled out falls back to every account
-  const picked = pick.includes(":") ? shownOpts.find(o => o.key === pick) || null : null;
-  const scope: AccountPick = pick.includes(":") ? (picked ? pick : "all") : pick;
-
-  const rows = useMemo(() => {
-    const bySrc = source === "all" ? all : all.filter(t => t.src === source);
-    if (scope === "all") return bySrc;
-    const state = new Map(accountOpts.map(o => [`${o.src}:${o.id}`, o.status]));
-    const of = (t: CoachTrade) => (t.accountId ? state.get(`${t.src}:${t.accountId}`) : undefined);
-    if (scope === "active") return bySrc.filter(t => (of(t) || "active") === "active");
-    if (scope === "inactive") return bySrc.filter(t => { const st = of(t); return st === "passed" || st === "failed"; });
-    return bySrc.filter(t => `${t.src}:${t.accountId}` === scope);
-  }, [all, source, scope, accountOpts]);
-  const scopeLabel = picked ? picked.name : scope === "active" ? "active accounts" : scope === "inactive" ? "passed and failed accounts" : null;
+  const acct = useAccountFilter(source);
+  const { scope, picked, label: scopeLabel, matches } = acct;
+  const rows = useMemo(() => all.filter(t => (source === "all" || t.src === source) && matches(t.src, t.accountId)), [all, source, matches]);
   const now = new Date();
   const todayKey = format(now, "yyyy-MM-dd");
   const grid = useMemo(() => buildMonth(cursor.y, cursor.m, rows, new Date()), [cursor, rows, todayKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -123,23 +96,7 @@ export function Calendar() {
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               <Seg value={source} onChange={v => setSource(v)} options={SOURCES} />
-              {accountOpts.length > 0 && (
-                <select className="ink-input !w-auto min-w-0 max-w-[240px] !py-2 text-[13px]" aria-label="Account" value={scope} onChange={e => setPick(e.target.value)}>
-                  <option value="all">All accounts</option>
-                  <option value="active">All active accounts ({activeOpts.length})</option>
-                  <option value="inactive" disabled={!inactiveOpts.length}>All inactive accounts ({inactiveOpts.length})</option>
-                  {activeOpts.length > 0 && (
-                    <optgroup label="Active">
-                      {activeOpts.map(o => <option key={o.key} value={o.key}>{o.name}{both ? ` · ${o.src === "cfd" ? "CFD" : "Futures"}` : ""}</option>)}
-                    </optgroup>
-                  )}
-                  {inactiveOpts.length > 0 && (
-                    <optgroup label="Inactive · passed or failed">
-                      {inactiveOpts.map(o => <option key={o.key} value={o.key}>{o.name} · {STATUS_LABEL[o.status]}</option>)}
-                    </optgroup>
-                  )}
-                </select>
-              )}
+              <AccountFilterSelect options={acct.options} scope={scope} onChange={acct.setPick} showSrc={acct.showSrc} />
               <span className="flex-1 md:hidden" />
               <div className="flex items-center gap-1">
                 <button className="ink-icon-btn" onClick={() => move(-1)} aria-label="Previous month"><ChevronLeft className="w-4 h-4" /></button>
@@ -154,7 +111,7 @@ export function Calendar() {
             <Rise i={1} className={`ink-card ink-hero ${s.net >= 0 ? "ink-hero-up" : "ink-hero-down"} overflow-hidden px-4 py-3.5 min-w-0 col-span-2 md:col-span-1`}>
               <div className="flex items-center gap-2 min-w-0">
                 <div className="ink-label shrink-0">Net P&L</div>
-                {picked && <span className={`ink-chip shrink-0 ${STATUS_CHIP[picked.status]}`} style={{ fontSize: 10 }}>{STATUS_LABEL[picked.status]}</span>}
+                <AccountStatusChip account={picked} />
               </div>
               <div className={`text-[32px] xl:text-[24px] 2xl:text-[30px] ink-num leading-tight mt-1 truncate ${tone(s.net)}`}><CountUp value={s.net} format={v => money(v)} /></div>
               <div className="text-[11px] ink-t3 mt-1 truncate">{scopeLabel ? `${scopeLabel} · ` : ""}{s.trades ? `${format(monthDate, "MMMM")} · after fees` : "No trades this month"}</div>

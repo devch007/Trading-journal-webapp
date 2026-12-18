@@ -10,7 +10,8 @@ import { useTrades } from "../hooks/useTrades";
 import { useFuturesTrades } from "../hooks/useFuturesTrades";
 import { useFuturesAccounts } from "../hooks/useFuturesAccounts";
 import { useAuth } from "../contexts/AuthContext";
-import { useFuturesAccountStatus } from "../hooks/useFuturesAccountStatus";
+import { useAccountFilter } from "../hooks/useAccountFilter";
+import { AccountFilterSelect, AccountStatusChip } from "../components/AccountFilter";
 import { useAccountContext } from "../contexts/AccountContext";
 import { useRuleViolations } from "../hooks/useRuleViolations";
 import { getTradeDate } from "../lib/timeUtils";
@@ -44,16 +45,18 @@ export function Overview() {
   const { trades: futEvery, dailyJournals, loading: futLoading } = useFuturesTrades();
   const { accounts: cfdAccountsEvery, selectedAccount } = useAccountContext();
   const { accounts: futAccountsEvery } = useFuturesAccounts();
-  const { closed: futClosed } = useFuturesAccountStatus();
-  // Only accounts still in play count here: passed, failed and deleted accounts are left out, with their trades
-  const cfdAccounts = useMemo(() => cfdAccountsEvery.filter(a => a.status === 'ACTIVE'), [cfdAccountsEvery]);
-  const futAccounts = useMemo(() => futAccountsEvery.filter(a => !futClosed[a.id]), [futAccountsEvery, futClosed]);
-  const cfd = useMemo(() => { const ok = new Set(cfdAccounts.map(a => a.id)); return cfdAccountsEvery.length ? cfdEvery.filter(t => ok.has(t.accountId)) : cfdEvery; }, [cfdEvery, cfdAccounts, cfdAccountsEvery]);
-  const fut = useMemo(() => { const ok = new Set(futAccounts.map(a => a.id)); return futAccountsEvery.length ? futEvery.filter(t => !t.accountId || ok.has(t.accountId)) : futEvery; }, [futEvery, futAccounts, futAccountsEvery]);
-  const violations = useRuleViolations(selectedAccount, cfd);
-
   const [source, setSourceState] = useState<Source>(() => { const v = localStorage.getItem("tradex_overview_mode"); return v === "cfd" || v === "futures" ? v : "all"; });
   const setSource = (v: Source) => { setSourceState(v); localStorage.setItem("tradex_overview_mode", v); };
+  // Which accounts count here: by default only those still in play, so passed, failed and deleted accounts are left out with their trades
+  const acct = useAccountFilter(source, "active", "tradex_overview_account");
+  const inScope = acct.matches;
+  const cfdAccounts = useMemo(() => cfdAccountsEvery.filter(a => inScope("cfd", a.id)), [cfdAccountsEvery, inScope]);
+  const futAccounts = useMemo(() => futAccountsEvery.filter(a => inScope("futures", a.id)), [futAccountsEvery, inScope]);
+  // Until a journal's accounts have loaded its trades are not held back
+  const cfd = useMemo(() => (cfdAccountsEvery.length ? cfdEvery.filter(t => inScope("cfd", t.accountId)) : acct.scope.startsWith("futures:") ? [] : cfdEvery), [cfdEvery, cfdAccountsEvery, inScope, acct.scope]);
+  const fut = useMemo(() => (futAccountsEvery.length ? futEvery.filter(t => inScope("futures", t.accountId)) : acct.scope.startsWith("cfd:") ? [] : futEvery), [futEvery, futAccountsEvery, inScope, acct.scope]);
+  const violations = useRuleViolations(selectedAccount, cfd);
+
   const [range, setRange] = useState<Range>("ALL");
   const [month, setMonth] = useState(new Date());
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
@@ -76,6 +79,7 @@ export function Overview() {
   }, [cfd, fut]);
   const both = cfd.length > 0 && fut.length > 0;
   const src: Source = source;
+  const narrowed = acct.scope !== "all" && acct.scope !== "active" && !!acct.label;
   const modeName = src === "cfd" ? "CFD" : src === "futures" ? "Futures" : "";
   const scoped = useMemo(() => (src === "all" ? all : all.filter(t => t.src === src)), [all, src]);
   const rows = useMemo(() => {
@@ -160,7 +164,7 @@ export function Overview() {
               <button className="ink-icon-btn md:hidden -ml-1.5" onClick={() => document.dispatchEvent(new CustomEvent("toggleMobileSidebar"))} aria-label="Menu"><Menu className="w-4 h-4" /></button>
               <h1 className="ink-title ink-grad">Overview</h1>
             </div>
-            {<div className="min-w-0 overflow-x-auto no-scrollbar"><Seg value={source} onChange={v => setSource(v)} options={[["all", "All"], ["cfd", "CFD"], ["futures", "Futures"]] as const} /></div>}
+            {<div className="min-w-0 overflow-x-auto no-scrollbar flex items-center gap-2"><Seg value={source} onChange={v => setSource(v)} options={[["all", "All"], ["cfd", "CFD"], ["futures", "Futures"]] as const} /><AccountFilterSelect options={acct.options} scope={acct.scope} onChange={acct.setPick} showSrc={acct.showSrc} className="shrink-0" /></div>}
             <div className="flex items-center gap-2 shrink-0">
               <div className="hidden md:block"><ThemeToggle /></div>
             </div>
@@ -206,7 +210,11 @@ export function Overview() {
 
           <Rise className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
-              <span className="ink-chip">{format(now, "EEEE, MMM d")}</span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="ink-chip">{format(now, "EEEE, MMM d")}</span>
+                {acct.scope !== "active" && <span className="ink-chip max-w-[220px] truncate">{acct.label || "All accounts"}</span>}
+                <AccountStatusChip account={acct.picked} />
+              </div>
               <h2 className="text-[30px] sm:text-[40px] leading-[1.22] mt-3"><span className="ink-grad">Good {hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}, {name}.</span><br />
                 <span className="ink-t3">{scoped.length === 0 ? (modeName ? `No ${modeName} trades yet.` : "Let's log your first trade.") : todayRows.length ? <>Today you're <span className={tone(todayNet)}>{todayNet >= 0 ? "up" : "down"} {money(Math.abs(todayNet), 0).replace("+", "")}</span>.</> : last7 ? <>Last 7 days: <span className={tone(last7)}>{money(last7, 0)}</span>.</> : "No trades this week yet."}</span></h2>
             </div>
@@ -216,12 +224,13 @@ export function Overview() {
           {scoped.length === 0 ? (
             <Rise i={1} key={src} className="ink-card py-14 px-6 text-center">
               <EmptyArt size={150} />
-              <h3 className="text-[17px]">{modeName ? `No ${modeName} trades yet` : "Your overview fills in from your trades"}</h3>
+              <h3 className="text-[17px]">{narrowed ? `No ${modeName ? `${modeName} ` : ""}trades on ${acct.label}` : modeName ? `No ${modeName} trades yet` : "Your overview fills in from your trades"}</h3>
               <p className="text-[13px] ink-t3 mt-1.5 max-w-md mx-auto">{modeName ? `Log or import a ${modeName} trade and this view shows its equity, best days and where the money comes from.${all.length ? " Your other trades are under All." : ""}` : "Log a trade or import your broker file and this page shows your equity, your best days and where your money comes from."}</p>
               <div className="flex items-center justify-center gap-2 mt-5 flex-wrap">
                 {src !== "futures" && <button className="ink-btn" onClick={() => setLogOpen(true)}><Plus className="w-3.5 h-3.5" /> Log a CFD trade</button>}
                 {src !== "cfd" && <button className={src === "futures" ? "ink-btn" : "ink-btn-ghost"} onClick={() => navigate("/futures")}>Open Futures journal</button>}
                 {modeName && all.length > 0 && <button className="ink-btn-ghost" onClick={() => setSource("all")}>Show all trades</button>}
+                {narrowed && <button className="ink-btn-ghost" onClick={() => acct.setPick("all")}>Show every account</button>}
               </div>
             </Rise>
           ) : (
