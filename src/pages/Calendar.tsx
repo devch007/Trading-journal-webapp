@@ -8,6 +8,7 @@ import { ThemeToggle } from "../components/ThemeToggle";
 import { useTrades } from "../hooks/useTrades";
 import { useFuturesTrades } from "../hooks/useFuturesTrades";
 import { useFuturesAccounts } from "../hooks/useFuturesAccounts";
+import { useFuturesAccountStatus } from "../hooks/useFuturesAccountStatus";
 import { useAccountContext } from "../contexts/AccountContext";
 import { normalize, type CoachTrade } from "../lib/coachContext";
 import { buildMonth, intensity, compactMoney, type DayCell } from "../lib/calendarMath";
@@ -15,6 +16,13 @@ import { EASE, money, tone, Rise, CountUp, Seg, PageHeader, Modal, SideChip } fr
 
 type Source = "all" | "cfd" | "futures";
 type Day = DayCell<CoachTrade>;
+/** "all", every "active" or "inactive" account, or one account as "cfd:<id>" / "futures:<id>" */
+type AccountPick = string;
+type Status = "active" | "passed" | "failed";
+interface AccountOpt { key: string; src: "cfd" | "futures"; id: string; name: string; status: Status }
+
+const STATUS_LABEL: Record<Status, string> = { active: "Active", passed: "Passed", failed: "Failed" };
+const STATUS_CHIP: Record<Status, string> = { active: "", passed: "ink-chip-up", failed: "ink-chip-down" };
 
 const SOURCES = [["all", "Everything"], ["cfd", "CFD"], ["futures", "Futures"]] as const;
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -35,14 +43,37 @@ export function Calendar() {
   const { trades: fut, loading: futLoading } = useFuturesTrades();
   const { accounts: cfdAccounts } = useAccountContext();
   const { accounts: futAccounts } = useFuturesAccounts();
+  const { closed } = useFuturesAccountStatus();
 
   const [source, setSource] = useState<Source>("all");
+  const [pick, setPick] = useState<AccountPick>("all");
   const [cursor, setCursor] = useState(() => { const n = new Date(); return { y: n.getFullYear(), m: n.getMonth() }; });
   const [dir, setDir] = useState(0);
   const [openKey, setOpenKey] = useState<string | null>(null);
 
   const all = useMemo(() => normalize({ cfd, fut, cfdAccounts, futAccounts }), [cfd, fut, cfdAccounts, futAccounts]);
-  const rows = useMemo(() => (source === "all" ? all : all.filter(t => t.src === source)), [all, source]);
+  // Every account with its state: futures accounts can be closed as passed or failed, CFD accounts stay active
+  const accountOpts = useMemo<AccountOpt[]>(() => [
+    ...cfdAccounts.map(a => ({ key: `cfd:${a.id}`, src: "cfd" as const, id: a.id, name: a.name, status: "active" as Status })),
+    ...futAccounts.map(a => ({ key: `futures:${a.id}`, src: "futures" as const, id: a.id, name: a.name, status: (closed[a.id]?.status || "active") as Status })),
+  ], [cfdAccounts, futAccounts, closed]);
+  const shownOpts = source === "all" ? accountOpts : accountOpts.filter(o => o.src === source);
+  const activeOpts = shownOpts.filter(o => o.status === "active"), inactiveOpts = shownOpts.filter(o => o.status !== "active");
+  const both = source === "all" && cfdAccounts.length > 0 && futAccounts.length > 0;
+  // A pick that the source switch or a deleted account ruled out falls back to every account
+  const picked = pick.includes(":") ? shownOpts.find(o => o.key === pick) || null : null;
+  const scope: AccountPick = pick.includes(":") ? (picked ? pick : "all") : pick;
+
+  const rows = useMemo(() => {
+    const bySrc = source === "all" ? all : all.filter(t => t.src === source);
+    if (scope === "all") return bySrc;
+    const state = new Map(accountOpts.map(o => [`${o.src}:${o.id}`, o.status]));
+    const of = (t: CoachTrade) => (t.accountId ? state.get(`${t.src}:${t.accountId}`) : undefined);
+    if (scope === "active") return bySrc.filter(t => (of(t) || "active") === "active");
+    if (scope === "inactive") return bySrc.filter(t => { const st = of(t); return st === "passed" || st === "failed"; });
+    return bySrc.filter(t => `${t.src}:${t.accountId}` === scope);
+  }, [all, source, scope, accountOpts]);
+  const scopeLabel = picked ? picked.name : scope === "active" ? "active accounts" : scope === "inactive" ? "passed and failed accounts" : null;
   const now = new Date();
   const todayKey = format(now, "yyyy-MM-dd");
   const grid = useMemo(() => buildMonth(cursor.y, cursor.m, rows, new Date()), [cursor, rows, todayKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -92,6 +123,23 @@ export function Calendar() {
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               <Seg value={source} onChange={v => setSource(v)} options={SOURCES} />
+              {accountOpts.length > 0 && (
+                <select className="ink-input !w-auto min-w-0 max-w-[240px] !py-2 text-[13px]" aria-label="Account" value={scope} onChange={e => setPick(e.target.value)}>
+                  <option value="all">All accounts</option>
+                  <option value="active">All active accounts ({activeOpts.length})</option>
+                  <option value="inactive" disabled={!inactiveOpts.length}>All inactive accounts ({inactiveOpts.length})</option>
+                  {activeOpts.length > 0 && (
+                    <optgroup label="Active">
+                      {activeOpts.map(o => <option key={o.key} value={o.key}>{o.name}{both ? ` · ${o.src === "cfd" ? "CFD" : "Futures"}` : ""}</option>)}
+                    </optgroup>
+                  )}
+                  {inactiveOpts.length > 0 && (
+                    <optgroup label="Inactive · passed or failed">
+                      {inactiveOpts.map(o => <option key={o.key} value={o.key}>{o.name} · {STATUS_LABEL[o.status]}</option>)}
+                    </optgroup>
+                  )}
+                </select>
+              )}
               <span className="flex-1 md:hidden" />
               <div className="flex items-center gap-1">
                 <button className="ink-icon-btn" onClick={() => move(-1)} aria-label="Previous month"><ChevronLeft className="w-4 h-4" /></button>
@@ -104,9 +152,12 @@ export function Calendar() {
           {/* Month summary */}
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
             <Rise i={1} className={`ink-card ink-hero ${s.net >= 0 ? "ink-hero-up" : "ink-hero-down"} overflow-hidden px-4 py-3.5 min-w-0 col-span-2 md:col-span-1`}>
-              <div className="ink-label">Net P&L</div>
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="ink-label shrink-0">Net P&L</div>
+                {picked && <span className={`ink-chip shrink-0 ${STATUS_CHIP[picked.status]}`} style={{ fontSize: 10 }}>{STATUS_LABEL[picked.status]}</span>}
+              </div>
               <div className={`text-[32px] xl:text-[24px] 2xl:text-[30px] ink-num leading-tight mt-1 truncate ${tone(s.net)}`}><CountUp value={s.net} format={v => money(v)} /></div>
-              <div className="text-[11px] ink-t3 mt-1 truncate">{s.trades ? `${format(monthDate, "MMMM")} · after fees` : "No trades this month"}</div>
+              <div className="text-[11px] ink-t3 mt-1 truncate">{scopeLabel ? `${scopeLabel} · ` : ""}{s.trades ? `${format(monthDate, "MMMM")} · after fees` : "No trades this month"}</div>
             </Rise>
             {tiles.map((x, i) => {
               const body = (
@@ -136,7 +187,7 @@ export function Calendar() {
               <div className="space-y-1 sm:space-y-2">{Array.from({ length: 5 }).map((_, i) => <div key={i} className="ink-skel h-[52px] sm:h-[84px]" />)}</div>
             ) : (
               <AnimatePresence mode="wait" initial={false} custom={dir}>
-                <motion.div key={`${monthKey}-${source}`} custom={dir}
+                <motion.div key={`${monthKey}-${source}-${scope}`} custom={dir}
                   variants={{ enter: (d: number) => ({ opacity: 0, x: d * 14 }), show: { opacity: 1, x: 0 }, leave: (d: number) => ({ opacity: 0, x: d * -14 }) }}
                   initial="enter" animate="show" exit="leave" transition={{ duration: 0.22, ease: EASE }} className="space-y-1 sm:space-y-2">
                   {grid.weeks.map((w, wi) => (
@@ -156,7 +207,7 @@ export function Calendar() {
               </AnimatePresence>
             )}
             <div className="flex items-center justify-between gap-3 pt-4 text-[11.5px] ink-t3">
-              <span>{loading ? "Loading your trades" : all.length === 0 ? "Log or import a trade and it shows up here." : s.trades ? "Pick a day to see its trades." : `No ${source === "all" ? "" : source === "cfd" ? "CFD " : "futures "}trades in ${format(monthDate, "MMMM")}.`}</span>
+              <span>{loading ? "Loading your trades" : all.length === 0 ? "Log or import a trade and it shows up here." : s.trades ? "Pick a day to see its trades." : `No ${source === "all" ? "" : source === "cfd" ? "CFD " : "futures "}trades${scopeLabel ? ` on ${scopeLabel}` : ""} in ${format(monthDate, "MMMM")}.`}</span>
               <span className="hidden sm:inline-flex items-center gap-1.5 shrink-0" aria-hidden>
                 Bigger win
                 {[1, 0.5, 0.15].map(v => <span key={v} className="w-3 h-3 rounded-[4px]" style={{ background: dayFill(v, 1) }} />)}
@@ -167,7 +218,7 @@ export function Calendar() {
           </Rise>
         </main>
 
-        <DayPanel day={shown} open={!!openDay} source={source} onClose={() => setOpenKey(null)} go={navigate} />
+        <DayPanel day={shown} open={!!openDay} source={source} scopeLabel={scopeLabel} onClose={() => setOpenKey(null)} go={navigate} />
       </div>
     </MotionConfig>
   );
@@ -202,14 +253,15 @@ function DayButton({ d, maxAbs, onOpen }: { d: Day; maxAbs: number; onOpen: () =
 
 /* ───────────────────────── Day panel ───────────────────────── */
 
-function DayPanel({ day, open, source, onClose, go }: { day: Day | null; open: boolean; source: Source; onClose: () => void; go: (to: string) => void }) {
+function DayPanel({ day, open, source, scopeLabel, onClose, go }: { day: Day | null; open: boolean; source: Source; scopeLabel: string | null; onClose: () => void; go: (to: string) => void }) {
   const trades = day?.trades || [];
   const hasCfd = trades.some(t => t.src === "cfd"), hasFut = trades.some(t => t.src === "futures");
   const both = hasCfd && hasFut;
   const fees = trades.reduce((a, t) => a + (t.fees || 0), 0);
   const ask = () => {
     if (!day) return;
-    const scope = source === "cfd" ? " (CFD trades only)" : source === "futures" ? " (futures trades only)" : "";
+    const kind = source === "cfd" ? "CFD trades" : source === "futures" ? "futures trades" : "trades";
+    const scope = scopeLabel ? ` (${kind} on ${scopeLabel} only)` : source === "all" ? "" : ` (${kind} only)`;
     const q = `Review my trading on ${format(day.date, "EEEE, d MMMM yyyy")}${scope}: ${plural(day.n, "trade")}, net ${money(day.net)}, ${day.wins} won and ${day.losses} lost. What went well and what should I change?`;
     go("/ai-engine?ask=" + encodeURIComponent(q));
   };
@@ -243,6 +295,7 @@ function DayPanel({ day, open, source, onClose, go }: { day: Day | null; open: b
                 <span className="text-[12px] ink-t3 ink-tnum w-[38px] shrink-0">{format(t.at, "HH:mm")}</span>
                 <span className="text-[13px] min-w-0 truncate" style={{ fontWeight: 600 }}>{t.symbol}</span>
                 <SideChip direction={t.long ? "LONG" : "SHORT"} />
+                {t.account && <span className="text-[11.5px] ink-t3 min-w-0 truncate hidden sm:inline">{t.account}</span>}
                 <span className="ink-chip shrink-0">{t.src === "cfd" ? "CFD" : "Futures"}</span>
                 <span className={`text-[13px] ink-num ml-auto shrink-0 ${tone(t.pnl) || "ink-t3"}`}>{money(t.pnl)}</span>
               </div>

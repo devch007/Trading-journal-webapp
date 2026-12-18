@@ -17,6 +17,8 @@ export interface CoachTrade {
   size?: string; entry?: string; exit?: string; session?: string | null; setup?: string | null;
   tags: string[]; mistakes: string[]; feelings: string[];
   rating?: number | null; notes?: string | null; r?: number | null; mins?: number | null; fees?: number; account?: string;
+  /** The id of the account the trade was logged to, if any */
+  accountId?: string;
 }
 
 export interface CoachData {
@@ -38,13 +40,13 @@ export function normalize(d: Pick<CoachData, 'cfd' | 'fut' | 'cfdAccounts' | 'fu
     id: `c-${t.id}`, at: getTradeDate(t.date), src: 'cfd', symbol: t.symbol, long: String(t.action).toUpperCase() === 'BUY', pnl: Number(t.pnl) || 0,
     size: t.size, entry: t.entry, exit: t.exit, session: t.session, setup: t.strategy || t.tradeType || null,
     tags: clean([...(t.tags || []), ...(t.tag ? [t.tag] : [])]), mistakes: [], feelings: clean(t.emotions).map(feeling),
-    rating: t.rating, notes: t.notes, fees: Number(t.commission) || 0, account: t.accountId ? names.get(t.accountId) : undefined,
+    rating: t.rating, notes: t.notes, fees: Number(t.commission) || 0, account: t.accountId ? names.get(t.accountId) : undefined, accountId: t.accountId || undefined,
   }));
   const b: CoachTrade[] = d.fut.map(t => ({
     id: `f-${t.id}`, at: new Date(t.date), src: 'futures', symbol: t.symbol, long: t.direction === 'LONG', pnl: Number(t.pnl) || 0,
     size: `${t.contracts} ct`, entry: String(t.entry), exit: String(t.exit), session: t.session, setup: t.setup || t.strategy || null,
     tags: clean(t.tags), mistakes: clean(t.mistakes), feelings: clean(t.emotions).map(feeling),
-    rating: t.rating, notes: t.notes, r: t.rMultiple, mins: t.durationMinutes, fees: Number(t.fees) || 0, account: t.accountId ? names.get(t.accountId) : undefined,
+    rating: t.rating, notes: t.notes, r: t.rMultiple, mins: t.durationMinutes, fees: Number(t.fees) || 0, account: t.accountId ? names.get(t.accountId) : undefined, accountId: t.accountId || undefined,
   }));
   return [...a, ...b].filter(t => !isNaN(t.at.getTime())).sort((x, y) => x.at.getTime() - y.at.getTime());
 }
