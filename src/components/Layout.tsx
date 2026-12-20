@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type CSSProperties } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import '../styles/ink.css';
@@ -7,6 +7,7 @@ import { CommandPalette } from './CommandPalette';
 import { PublicProfileSync } from './PublicProfileSync';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
 import { installTapSound, play } from '../lib/sound';
+import { artFor } from '../lib/pageArt';
 
 export function Layout() {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
@@ -29,6 +30,7 @@ export function Layout() {
   }, []);
 
   useEffect(() => { setIsMobileOpen(false); }, [location.pathname]);
+  const art = artFor(location.pathname);
 
   return (
     <div className="ink flex h-screen w-full overflow-hidden relative">
@@ -40,8 +42,9 @@ export function Layout() {
       <PublicProfileSync />
 
       <main className="flex-1 flex flex-col h-full overflow-hidden relative z-10 w-full max-w-full min-w-0">
-        <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar pb-16 w-full max-w-full min-w-0">
-          <motion.div key={location.pathname} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.34, ease: [0.2, 0.9, 0.3, 1] }} className="w-full h-full min-w-0">
+        {art && <div key={art} className="ink-art" style={{ "--art": `url(${art})` } as CSSProperties} aria-hidden />}
+        <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar pb-16 w-full max-w-full min-w-0 relative z-[1]">
+          <motion.div key={location.pathname} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.34, ease: [0.2, 0.9, 0.3, 1] }} className="ink-stage w-full h-full min-w-0">
             <Outlet />
           </motion.div>
         </div>
